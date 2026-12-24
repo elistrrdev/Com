@@ -1,0 +1,257 @@
+com END USER LICENSE AGREEMENT AND TERMS OF USE
+
+Copyright (c) 2026 elistrrdev. All rights reserved.
+
+Last updated: December 25, 2026
+
+PLEASE READ THIS AGREEMENT CAREFULLY BEFORE INSTALLING OR USING com. BY CLICKING "I ACCEPT", BY INSTALLING, COPYING, STARTING OR OTHERWISE USING com, YOU AGREE TO BE BOUND BY THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT INSTALL OR USE com, CANCEL THE SETUP AND DELETE ALL COPIES OF com IN YOUR POSSESSION.
+
+
+1. DEFINITIONS
+
+1.1 "Developer", "we", "us" and "our" mean elistrrdev, the author and sole owner of com.
+
+1.2 "You" and "your" mean the natural person who installs, starts or otherwise uses com. If you use com on behalf of an organization, "you" also means that organization, and you confirm that you are allowed to accept this Agreement for it.
+
+1.3 "com" or the "Software" means the com launcher, the com Setup program (com-Installer.exe), the uninstaller and all of their components, including every update, upgrade, fix, patch, new version, configuration file, image, logo, icon, text, layout, design, documentation and any other material that the Developer provides together with or for com, in source code or in object code form.
+
+1.4 "Third-Party Components" means software, fonts and other material that was created by persons other than the Developer and that is included in com under its own license terms. They are listed in Section 20 and Appendix A.
+
+1.5 "Minecraft" means Minecraft: Java Edition, the Minecraft services and all related services operated by Mojang Studios and Microsoft Corporation. Minecraft is not part of com.
+
+1.6 "Agreement" means this com End User License Agreement and Terms of Use, including Appendix A.
+
+
+2. ACCEPTANCE OF THIS AGREEMENT
+
+2.1 This Agreement is a legal agreement between you and the Developer. You accept it by clicking "I accept" in the com Setup, or by installing, copying, starting or otherwise using com, whichever happens first.
+
+2.2 You confirm that you are old enough to enter into a binding agreement in the country where you live, or that your parent or legal guardian has read and accepted this Agreement on your behalf and agrees to be responsible for your use of com.
+
+2.3 You must also own a valid license for Minecraft and be allowed to use Minecraft under the Minecraft EULA and Microsoft Terms of Use, including its age rules. com does not change who may use Minecraft.
+
+
+3. OWNERSHIP, ALL RIGHTS RESERVED
+
+3.1 com is licensed to you, not sold. The Developer keeps all rights, title and interest in and to com, including all copyrights, trademarks, trade secrets, designs, know-how and every other intellectual property right, in every country.
+
+3.2 The name "com", the com logos and the com icons are identifiers of the Developer. Nothing in this Agreement gives you any right to use them, except to refer to com in an honest and accurate way.
+
+3.3 The Developer publishes the source code of com on GitHub (https://github.com/elistrrdev/com) so that anyone can see how com works. com is not open source software. Being able to read the source code does not give you any license to it, and no source code is licensed to you under this Agreement. You may read the source code, but you must not copy, build, compile, modify, publish, distribute or otherwise use it or any part of it, except for the rights that the GitHub Terms of Service give to GitHub users for public repositories (viewing and forking the repository on GitHub), and only as far as those terms require.
+
+3.4 All rights that are not expressly granted to you in this Agreement are reserved by the Developer.
+
+
+4. LICENSE GRANT
+
+4.1 Subject to your continuous compliance with this Agreement, the Developer grants you a personal, limited, non-exclusive, non-transferable, non-sublicensable and revocable license to install and use one copy of com in object code form on each computer that you own or lawfully control, only for your own private and non-commercial use, and only in the form in which it was provided by the Developer through an official com distribution channel. The official distribution channel is currently the releases page of https://github.com/elistrrdev/com.
+
+4.2 You may make one backup copy of the com Setup program for your own use, provided that the backup keeps all copyright notices and this Agreement.
+
+4.3 A build of com that was made from the published source code by anyone other than the Developer is not an official com build and is not licensed to you under this Agreement.
+
+4.4 If you received a preview, a beta or any other unreleased version of com, you may only use it for trying it out and giving feedback to the Developer, and only as long as the Developer allows it.
+
+
+5. RESTRICTIONS
+
+Except as expressly allowed by this Agreement or by mandatory law that cannot be excluded by contract, you must not, and you must not allow or help anyone else to:
+
+5.1 copy, reproduce, publish, upload, share, mirror, sell, resell, rent, lease, lend, sublicense, distribute or otherwise make com or any part of it available to any other person, including through websites, file hosting services, torrents, chat services, game communities or app stores;
+
+5.2 reverse engineer, decompile, disassemble, decrypt, unpack, debug, trace, analyze or otherwise try to find out the source code, structure, algorithms, internal workings, file formats or protocols of com, other than by reading the source code that the Developer publishes (Section 3.3);
+
+5.3 modify, adapt, translate, patch, crack, hook into, inject code into or create derivative works of com, or combine com with other software in a way that changes how com works;
+
+5.4 remove, hide, change or bypass any copyright notice, trademark, label, license screen, version information, digital signature, integrity check or other protection measure in or around com;
+
+5.5 tell anyone, or let anyone believe, that a modified, unofficial, older or fake version of com is the official com;
+
+5.6 use com, or any information you learned from com, to create, test, sell, share or improve cheats, exploits, bots, scripts, macros, injectors or other tools that give an unfair advantage in Minecraft or in any other game, or that harm other players;
+
+5.7 use com in any way that breaks the Minecraft EULA, the Microsoft Terms of Use, server rules or any law;
+
+5.8 use com to attack, overload, scrape, spam or harm Mojang Studios, Microsoft, GitHub or any other service, network or person;
+
+5.9 use com for any commercial purpose, including offering it as part of a paid service, a paid bundle, a paid community, a paid account service or advertising, without prior written permission from the Developer;
+
+5.10 use com or its name, logos, look or design to build or promote a competing product, or to train, test or improve any artificial intelligence or machine learning model.
+
+Where a law that cannot be excluded allows you to do any of the above (for example decompiling in a narrow case to make com work together with other software), you may do it only to the exact extent that the law requires, and only after first asking the Developer in writing for the needed information.
+
+
+6. ADMINISTRATOR RIGHTS
+
+6.1 com does not ask for administrator rights. It runs with the normal rights of your Windows account and starts Minecraft without administrator rights, the same way the official Minecraft launcher would run on its own. Only the com Setup program and the uninstaller ask Windows for administrator rights, because they install com into C:\Program Files\com-client, create shortcuts and register com in Apps and Features. This also applies when com updates itself (Section 9.5): the update is installed by the com Setup program, so Windows asks for administrator rights at that moment.
+
+6.2 You should only run official com builds. Running a modified or unofficial build, especially with administrator rights, can seriously harm your computer, your files and your accounts. The Developer is not responsible for any version of com that was not provided by the Developer.
+
+
+7. MINECRAFT AND OTHER THIRD-PARTY SERVICES
+
+7.1 com is an independent project. com and the Developer are not affiliated with, endorsed by, sponsored by or connected to Mojang Studios or Microsoft Corporation in any way. "Minecraft" and related logos are trademarks of Mojang Studios and Microsoft Corporation. They are used only to describe what com works with.
+
+7.2 com does not contain Minecraft game files or a Java runtime inside the installer. When you start Minecraft from com, com downloads the official Minecraft client files, libraries and assets from Mojang/Microsoft servers, verifies them with the published checksums, downloads a compatible Java 8 runtime into %APPDATA%\com-client\jre and launches the game. Those files stay the property of their owners and are subject to their own license terms.
+
+7.3 Your use of Minecraft is governed by the Minecraft EULA and Microsoft Terms of Use, which you accept directly with Mojang Studios and Microsoft. You are solely responsible for following them. The Developer has no control over Minecraft or Microsoft accounts, cannot restore bans, and gives no promise about what Mojang Studios or Microsoft does.
+
+7.4 Mojang Studios and Microsoft can change or stop Minecraft versions, download servers, authentication services or rules at any time. This can stop com from working, fully or partly, until com is updated, or forever. The Developer is not responsible for this.
+
+7.5 Microsoft accounts in com. com contains an account manager that uses Microsoft OAuth2 device code login (you open https://www.microsoft.com/link or scan a QR code and confirm the login in your browser). com never asks for and never stores your Microsoft password. Account tokens are stored encrypted with Windows DPAPI on your computer so only your Windows user can read them. You may only add accounts that you own or are allowed to use, and you are responsible for everything that happens with them.
+
+7.6 Servers list. com can ping Minecraft servers that you add in the Servers tab to show their name, icon and online player count, and can sync your server list with %APPDATA%\com-client\game\servers.dat. com is not responsible for any third-party Minecraft server or its content.
+
+7.7 Custom commands and JVM arguments. com lets you change RAM allocation, resolution, JVM arguments and optional pre-launch, wrapper and post-exit commands. Changing these settings or running custom commands happens entirely at your own risk.
+
+7.8 Discord status. If Discord runs on your computer and Discord Rich Presence is enabled in com settings, com shows your com launcher or Minecraft activity in your Discord status through Discord's local IPC connection on your computer. Everyone who can see your Discord status can see this. com never sends anything to Discord servers itself. The status is cleared when you close com or disable Discord Rich Presence.
+
+
+8. YOUR DATA AND PRIVACY
+
+8.1 com does not have its own user accounts, never asks for your Microsoft password, does not show advertising and does not contain tracking or telemetry. com does not send any personal data to the Developer. Microsoft login tokens are only sent to Microsoft, Xbox Live and Minecraft services.
+
+8.2 com connects to the internet only for its own functions: GitHub (raw.githubusercontent.com, api.github.com and github.com) to fetch the latest LICENSE when com-Installer.exe opens, check for updates and download news/releases; Microsoft, Xbox Live and Minecraft services (login.microsoftonline.com, user.auth.xboxlive.com, xsts.auth.xboxlive.com, api.minecraftservices.com, launchermeta.mojang.com, piston-meta.mojang.com, piston-data.mojang.com, libraries.minecraft.net, resources.download.minecraft.net and skin/avatar endpoints) for login, version downloads and skins; Java 8 runtime download servers for %APPDATA%\com-client\jre; and Minecraft server addresses that you add in the Servers tab (TCP status ping). Discord status uses only the local Discord IPC pipe on your PC. Like any internet connection, these services can see your IP address and that a request was made. Their own privacy rules apply.
+
+8.3 com stores its files only on your computer, separated from .minecraft, inside %APPDATA%\com-client: config (settings.json, DPAPI-encrypted accounts.dat, servers.json, news.json), game (saves, resourcepacks, shaderpacks, screenshots, options.txt, servers.dat), versions (1.7.10 and 1.8.9), assets, libraries, jre, downloads, logs and crash-reports.
+
+8.4 When com downloads an update, it saves the new com Setup program in %TEMP%\com-temp and removes it after the update. Crash reports stay on your computer and are never sent automatically.
+
+8.5 The About page of com shows information about your computer (processor, memory, graphics card, Java version). com does not send it anywhere.
+
+8.6 You can remove all data that com created by uninstalling com and choosing to remove the com user data, or by deleting %APPDATA%\com-client and %TEMP%\com-temp yourself.
+
+8.7 If a later version of com needs to process more or other data, the Developer will describe this in that version and, where the law requires it, ask for your consent first.
+
+
+9. UPDATES AND CHANGES
+
+9.1 The Developer may, but does not have to, provide updates, fixes or new versions of com. The Developer may add, change or remove features at any time.
+
+9.2 Each update or new version of com is part of the Software and is covered by this Agreement, unless it comes with its own agreement, which then applies instead.
+
+9.3 The Developer may change this Agreement for future versions of com. Whenever com-Installer.exe opens, it downloads the latest version of this Agreement from https://raw.githubusercontent.com/elistrrdev/com/main/LICENSE so you always see the current terms before installing. If you do not accept a changed Agreement, do not install or use the Software.
+
+9.4 com may stop working with older versions of Windows or with changes made by Mojang Studios or Microsoft. The Developer does not promise that any version of com will keep working for any period of time.
+
+9.5 Automatic updates. When com starts, an installed copy checks the official com releases on GitHub (https://github.com/elistrrdev/com/releases) for a newer version. If there is one, com downloads the com Setup program of that version, verifies it, closes itself and runs the Setup program, which installs the update into C:\Program Files\com-client (including the latest LICENSE.txt fetched from GitHub) and starts com again. Only an installed copy of com updates itself.
+
+
+10. EARLY VERSIONS
+
+10.1 Every version marked as preview, beta, early access or similar is an early version. It can contain errors, can be incomplete, can change a lot and can be stopped at any time.
+
+10.2 Early versions are provided only for trying them out and giving feedback. You must not share them, publish them, or show them to others as a finished or official release, unless the Developer allows it in writing.
+
+
+11. FEEDBACK
+
+If you send the Developer ideas, suggestions, bug reports, crash reports or other feedback about com, you allow the Developer to use, change and include them in com or in any other project, for free, without any duty to you, and without having to name you. You do not have to send feedback.
+
+
+12. SUPPORT
+
+The Developer does not have to provide support, maintenance or help of any kind. Any support that the Developer gives is voluntary and can stop at any time.
+
+
+13. TERM AND TERMINATION
+
+13.1 This Agreement starts when you accept it and stays in force until it ends.
+
+13.2 You can end this Agreement at any time by uninstalling com and deleting all copies of com in your possession.
+
+13.3 This Agreement, and all rights that it gives you, end automatically and immediately, without notice, if you break any part of it. The Developer can also end this Agreement, or stop offering com, at any time and for any reason.
+
+13.4 When this Agreement ends, you must stop using com and delete all copies of it. Sections 3, 5, 6.2, 7, 8.4, 11 and 13 to 22 stay in force after the end of this Agreement.
+
+
+14. DISCLAIMER OF WARRANTIES
+
+14.1 TO THE MAXIMUM EXTENT ALLOWED BY APPLICABLE LAW, com IS PROVIDED "AS IS" AND "AS AVAILABLE", WITH ALL FAULTS AND WITHOUT ANY WARRANTY OF ANY KIND, WHETHER EXPRESS, IMPLIED, STATUTORY OR OTHERWISE.
+
+14.2 TO THE MAXIMUM EXTENT ALLOWED BY APPLICABLE LAW, THE DEVELOPER DISCLAIMS ALL WARRANTIES AND CONDITIONS, INCLUDING ANY IMPLIED WARRANTY OF MERCHANTABILITY, SATISFACTORY QUALITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE, NON-INFRINGEMENT, ACCURACY, QUIET ENJOYMENT, AND ANY WARRANTY THAT MAY ARISE FROM A COURSE OF DEALING OR USAGE OF TRADE.
+
+14.3 WITHOUT LIMITING THE ABOVE, THE DEVELOPER DOES NOT PROMISE THAT com WILL MEET YOUR NEEDS, WORK WITHOUT INTERRUPTION OR ERRORS, BE SECURE, BE FREE OF HARMFUL CODE, WORK WITH YOUR COMPUTER OR WITH ANY VERSION OF MINECRAFT OR WINDOWS, KEEP YOUR MICROSOFT ACCOUNT SAFE, OR THAT ANY ERROR WILL BE FIXED.
+
+14.4 YOU USE com AT YOUR OWN RISK. YOU ARE RESPONSIBLE FOR BACKING UP YOUR DATA AND FOR ANY DAMAGE TO YOUR COMPUTER, LOSS OF DATA, OR CONSEQUENCES FOR YOUR MICROSOFT ACCOUNT THAT RESULT FROM USING com.
+
+14.5 SOME COUNTRIES DO NOT ALLOW THE EXCLUSION OF CERTAIN WARRANTIES. IN THAT CASE THE ABOVE EXCLUSIONS APPLY ONLY TO THE EXTENT ALLOWED BY THE LAW OF YOUR COUNTRY.
+
+
+15. LIMITATION OF LIABILITY
+
+15.1 TO THE MAXIMUM EXTENT ALLOWED BY APPLICABLE LAW, IN NO EVENT WILL THE DEVELOPER BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY OR PUNITIVE DAMAGES, OR FOR ANY LOSS OF DATA, LOSS OF PROFITS, LOSS OF REVENUE, LOSS OF GOODWILL, LOSS OF VIRTUAL ITEMS OR CURRENCY, LOSS OR SUSPENSION OF ANY ACCOUNT (INCLUDING ANY MICROSOFT OR MINECRAFT ACCOUNT), COMPUTER FAILURE OR MALFUNCTION, OR COST OF REPLACEMENT SOFTWARE OR SERVICES, ARISING OUT OF OR IN CONNECTION WITH com OR THIS AGREEMENT, HOWEVER CAUSED AND UNDER ANY THEORY OF LIABILITY, EVEN IF THE DEVELOPER WAS TOLD ABOUT THE POSSIBILITY OF SUCH DAMAGES.
+
+15.2 TO THE MAXIMUM EXTENT ALLOWED BY APPLICABLE LAW, THE TOTAL LIABILITY OF THE DEVELOPER FOR ALL CLAIMS ARISING OUT OF OR IN CONNECTION WITH com OR THIS AGREEMENT IS LIMITED TO THE AMOUNT THAT YOU PAID TO THE DEVELOPER FOR com IN THE TWELVE MONTHS BEFORE THE CLAIM AROSE. IF com WAS PROVIDED TO YOU FOR FREE, THIS AMOUNT IS ZERO, TO THE EXTENT THE LAW ALLOWS IT.
+
+15.3 NOTHING IN THIS AGREEMENT LIMITS OR EXCLUDES ANY LIABILITY THAT CANNOT BE LIMITED OR EXCLUDED BY LAW, SUCH AS LIABILITY FOR INTENT, FOR GROSS NEGLIGENCE WHERE THE LAW REQUIRES IT, FOR DEATH OR PERSONAL INJURY CAUSED BY NEGLIGENCE, FOR FRAUD, OR UNDER MANDATORY PRODUCT LIABILITY LAW.
+
+15.4 THE LIMITATIONS IN THIS SECTION APPLY EVEN IF A REMEDY FAILS OF ITS ESSENTIAL PURPOSE.
+
+
+16. INDEMNITY
+
+To the extent allowed by applicable law, you agree to defend and hold the Developer harmless from any claim, demand, loss, damage, cost and expense (including reasonable legal fees) that a third party, including Mojang Studios or Microsoft Corporation, brings or causes against the Developer because of your breach of this Agreement, your breach of the Minecraft EULA or Microsoft Terms of Use, your misuse of com, or your breach of any law or of the rights of another person.
+
+
+17. COMPLIANCE WITH LAWS AND EXPORT
+
+You must use com in line with all laws that apply to you, including laws about computers, data protection, consumer protection and export control. You must not use or export com in or to any country, person or organization where this is not allowed by applicable export control or sanctions laws.
+
+
+18. CONSUMER RIGHTS
+
+If you are a consumer, you may have rights under the mandatory law of the country where you live that this Agreement cannot change or remove. Nothing in this Agreement limits those rights. If any part of this Agreement is not allowed under such law, that part applies only as far as the law allows.
+
+
+19. GOVERNING LAW AND DISPUTES
+
+19.1 This Agreement is governed by the law of the country of the Developer's habitual residence, excluding its rules on conflict of laws and excluding the United Nations Convention on Contracts for the International Sale of Goods. If you are a consumer, this choice of law does not take away the protection given to you by the mandatory law of the country where you live.
+
+19.2 Before starting any formal dispute, you agree to first contact the Developer and try to solve the problem in good faith.
+
+19.3 To the extent allowed by applicable law, the courts at the habitual residence of the Developer have jurisdiction for all disputes arising out of or in connection with this Agreement. If you are a consumer, you may also use the courts of the country where you live, where the law gives you that right.
+
+
+20. THIRD-PARTY COMPONENTS
+
+20.1 com includes Third-Party Components. They will be listed, together with their copyright notices and license texts, in Appendix A of this Agreement as they are added.
+
+20.2 Each Third-Party Component is licensed to you by its own authors under its own license, as shown in Appendix A, and not under Sections 4 and 5 of this Agreement. Nothing in this Agreement limits any right that a license in Appendix A gives you for that Third-Party Component itself.
+
+20.3 The authors of the Third-Party Components are not responsible for com, do not endorse com and are not parties to this Agreement. Their names are shown only because their licenses require it.
+
+
+21. GENERAL TERMS
+
+21.1 Entire agreement. This Agreement, including Appendix A, is the entire agreement between you and the Developer about com and replaces all earlier statements or agreements about it.
+
+21.2 Severability. If any part of this Agreement is found to be invalid or not enforceable, that part will be applied as far as possible to reflect the original intent, and the rest of this Agreement stays in full force.
+
+21.3 No waiver. If the Developer does not enforce a right or a part of this Agreement, this does not mean that the Developer gives up that right or that part.
+
+21.4 Assignment. You may not transfer this Agreement or any rights under it to anyone else. The Developer may transfer this Agreement, fully or partly, to another person or company, for example together with the com project.
+
+21.5 Language. This Agreement is written in English. If it is translated, the English version wins in case of any difference, unless mandatory law says otherwise.
+
+21.6 Headings. Headings are only for easier reading and do not change the meaning of this Agreement.
+
+
+22. CONTACT
+
+Questions about this Agreement or about com can be sent to the Developer through the official com repository on GitHub at https://github.com/elistrrdev/com and https://github.com/elistrrdev.
+
+
+BY CLICKING "I ACCEPT", OR BY INSTALLING OR USING com, YOU CONFIRM THAT YOU HAVE READ THIS AGREEMENT, THAT YOU UNDERSTAND IT, AND THAT YOU AGREE TO BE BOUND BY IT.
+
+
+APPENDIX A - THIRD-PARTY NOTICES
+
+Third-party Rust crates, fonts and libraries used by com will be documented in this appendix as the workspace is implemented.
+
+
+A.1 Microsoft Windows components
+
+com uses programming interfaces that are part of Microsoft Windows (for example Win32, Common Controls, DWM, WinHTTP, DPAPI and the Windows Shell). These are part of your Windows installation, are not included in com, and are licensed to you by Microsoft under the Windows license terms.
+
+
+End of the com End User License Agreement and Terms of Use.
