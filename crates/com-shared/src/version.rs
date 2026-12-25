@@ -25,6 +25,7 @@ pub const SINGLE_INSTANCE_MUTEX: &str = "Local\\ComClientSingleInstance";
 pub const FOOTER_DISCLAIMER: &str = "Not affiliated with Mojang Studios or Microsoft.";
 pub const DEFAULT_MS_CLIENT_ID: &str = "00000000402b5328";
 pub const DISCORD_CLIENT_ID: &str = "1585815939314876510";
+pub const DISCORD_INVITE_URL: &str = "https://discord.gg/8wnFXB8RpC";
 
 pub fn parse_release_version(tag: &str) -> Option<(u32, u32, u32, u32)> {
     let trimmed = tag.trim().trim_start_matches(['v', 'V']);
