@@ -359,7 +359,7 @@ fn handle_click(hwnd: HWND, hit: Hit, x_dip: f32, w_dip: f32) {
             return;
         },
         Hit::Minimize => unsafe { let _ = ShowWindow(hwnd, SW_MINIMIZE); return; },
-        Hit::Close => unsafe { let _ = ShowWindow(hwnd, SW_HIDE); return; },
+        Hit::Close => unsafe { let _ = DestroyWindow(hwnd); return; },
         Hit::Accounts => {
             app.state.accounts_open = !app.state.accounts_open;
         }
@@ -862,7 +862,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             DefWindowProcW(hwnd, msg, wp, lp)
         }
         WM_CLOSE => {
-            let _ = ShowWindow(hwnd, SW_HIDE);
+            let _ = DestroyWindow(hwnd);
             LRESULT(0)
         }
         WM_DESTROY => {

@@ -84,6 +84,7 @@ impl DiscordRpc {
                     "state": state,
                     "timestamps": { "start": self.start_ts },
                     "assets": {
+                        "large_image": "https://raw.githubusercontent.com/elistrrdev/Com/main/assets/logo-bg.png",
                         "large_text": format!("Com {}", version::APP_VERSION)
                     }
                 }

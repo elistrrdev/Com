@@ -677,12 +677,28 @@ fn default_dir() -> String {
     format!("{}\\{}", known_folder(&FOLDERID_ProgramFiles), version::INSTALL_DIR_NAME)
 }
 
+fn known_folder_fallback(id: &windows::core::GUID, env_var: &str, suffix: &str) -> String {
+    let kf = known_folder(id);
+    if !kf.is_empty() && Path::new(&kf).exists() {
+        return kf;
+    }
+    if let Ok(base) = env::var(env_var) {
+        let p = format!("{}{}", base, suffix);
+        if !p.is_empty() {
+            return p;
+        }
+    }
+    kf
+}
+
 fn start_menu_shortcut() -> String {
-    format!("{}\\Com.lnk", known_folder(&FOLDERID_CommonPrograms))
+    let dir = known_folder_fallback(&FOLDERID_CommonPrograms, "ProgramData", "\\Microsoft\\Windows\\Start Menu\\Programs");
+    format!("{}\\Com.lnk", dir.trim_end_matches('\\'))
 }
 
 fn desktop_shortcut() -> String {
-    format!("{}\\Com.lnk", known_folder(&FOLDERID_PublicDesktop))
+    let dir = known_folder_fallback(&FOLDERID_PublicDesktop, "PUBLIC", "\\Desktop");
+    format!("{}\\Com.lnk", dir.trim_end_matches('\\'))
 }
 
 fn normalize_crlf_utf8(s: &str) -> String {
@@ -771,23 +787,28 @@ fn close_com(owner: HWND, update_mode: bool, update_pid: u32) -> bool {
     }
 }
 
-fn create_shortcut(lnk: &str, target: &str, dir: &str) -> bool {
+fn create_shortcut(lnk: &str, target: &str, dir: &str) -> Result<(), String> {
+    if let Some(parent) = Path::new(lnk).parent() {
+        let _ = fs::create_dir_all(parent);
+    }
     unsafe {
-        let Ok(link): Result<IShellLinkW, _> = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) else {
-            return false;
-        };
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)
+            .map_err(|e| format!("CoCreateInstance ShellLink failed: {}", e))?;
         let t = wide(target);
         let d = wide(dir);
         let desc = wide(version::APP_NAME);
-        let _ = link.SetPath(PCWSTR(t.as_ptr()));
-        let _ = link.SetWorkingDirectory(PCWSTR(d.as_ptr()));
-        let _ = link.SetIconLocation(PCWSTR(t.as_ptr()), 0);
-        let _ = link.SetDescription(PCWSTR(desc.as_ptr()));
-        let Ok(file): Result<IPersistFile, _> = link.cast() else {
-            return false;
-        };
+        link.SetPath(PCWSTR(t.as_ptr())).map_err(|e| format!("SetPath failed: {}", e))?;
+        link.SetWorkingDirectory(PCWSTR(d.as_ptr())).map_err(|e| format!("SetWorkingDirectory failed: {}", e))?;
+        link.SetIconLocation(PCWSTR(t.as_ptr()), -2).map_err(|e| format!("SetIconLocation failed: {}", e))?;
+        link.SetDescription(PCWSTR(desc.as_ptr())).map_err(|e| format!("SetDescription failed: {}", e))?;
+        let file: IPersistFile = link.cast().map_err(|e| format!("Query IPersistFile failed: {}", e))?;
         let l = wide(lnk);
-        file.Save(PCWSTR(l.as_ptr()), true).is_ok()
+        file.Save(PCWSTR(l.as_ptr()), true).map_err(|e| format!("Save {} failed: {}", lnk, e))?;
+    }
+    if Path::new(lnk).exists() {
+        Ok(())
+    } else {
+        Err(format!("Shortcut file not found after save: {}", lnk))
     }
 }
 
@@ -946,16 +967,21 @@ fn spawn_install(hwnd: HWND, dir: String, start_menu: bool, desktop: bool, updat
             return;
         }
 
-        post_status(hwnd, "Create shortcuts".to_string(), 80);
         let sm = start_menu_shortcut();
         let dk = desktop_shortcut();
         if start_menu {
-            create_shortcut(&sm, &exe_path, &dir);
+            post_status(hwnd, format!("Create Start Menu shortcut: {}", sm), 80);
+            if let Err(e) = create_shortcut(&sm, &exe_path, &dir) {
+                post_status(hwnd, format!("Warning: {}", e), 82);
+            }
         } else {
             let _ = fs::remove_file(&sm);
         }
         if desktop {
-            create_shortcut(&dk, &exe_path, &dir);
+            post_status(hwnd, format!("Create Desktop shortcut: {}", dk), 85);
+            if let Err(e) = create_shortcut(&dk, &exe_path, &dir) {
+                post_status(hwnd, format!("Warning: {}", e), 87);
+            }
         } else {
             let _ = fs::remove_file(&dk);
         }
@@ -1737,7 +1763,12 @@ fn run_uninstaller(dir: &str) -> i32 {
     delete_file_retry(&Path::new(dir).join(version::EXE_NAME));
     delete_file_retry(&Path::new(dir).join(version::UNINSTALL_EXE_NAME));
     delete_file_retry(&Path::new(dir).join("LICENSE.txt"));
-    let _ = fs::remove_dir(dir);
+    for _ in 0..10 {
+        if fs::remove_dir(dir).is_ok() || !Path::new(dir).exists() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(150));
+    }
     let _ = fs::remove_file(start_menu_shortcut());
     let _ = fs::remove_file(desktop_shortcut());
     unsafe {
