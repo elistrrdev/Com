@@ -4,13 +4,14 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::Sender;
 use std::thread;
 
-use com_shared::{paths, zip};
+use com_shared::{paths, version, zip};
 use serde_json::Value;
 
 use crate::accounts::Account;
 use crate::config::Settings;
 use crate::http;
 use crate::jre;
+use crate::mod_updater;
 use crate::sha;
 use crate::servers::split_host_port;
 use crate::ui::HeroState;
@@ -237,7 +238,50 @@ pub fn spawn_launch(
             }
         }
 
-        let main_class = ver_json.get("mainClass").and_then(|v| v.as_str()).unwrap_or("net.minecraft.client.main.Main");
+        let com_mod_jar = mod_updater::ensure_com_mod(&version_id, &send_status);
+        let optifine_jar = mod_updater::find_optifine_jar(&version_id);
+        let com_tweaker = match version_id.as_str() {
+            "1.8.9" => Some("dev.elistrr.com.v1_8_9.ComTweaker"),
+            "1.7.10" => Some("dev.elistrr.com.v1_7_10.ComTweaker"),
+            _ => None,
+        };
+        let use_launchwrapper = (com_mod_jar.is_some() && com_tweaker.is_some()) || optifine_jar.is_some();
+
+        let mut main_class = ver_json.get("mainClass").and_then(|v| v.as_str()).unwrap_or("net.minecraft.client.main.Main").to_string();
+        let mut tweaks: Vec<String> = Vec::new();
+        if use_launchwrapper {
+            let lw_path = libs_dir.join(version::LAUNCHWRAPPER_REL_PATH);
+            send_status("Checking LaunchWrapper...");
+            if ensure_file(&lw_path, version::LAUNCHWRAPPER_URL, Some(version::LAUNCHWRAPPER_SHA1)).is_ok() {
+                let mut asm_ready = com_mod_jar.is_some();
+                if !asm_ready {
+                    let asm_path = libs_dir.join(version::ASM_ALL_REL_PATH);
+                    if ensure_file(&asm_path, version::ASM_ALL_URL, Some(version::ASM_ALL_SHA1)).is_ok() {
+                        if !classpath.iter().any(|p| p == &asm_path) {
+                            classpath.insert(0, asm_path);
+                        }
+                        asm_ready = true;
+                    }
+                }
+                if asm_ready {
+                    if !classpath.iter().any(|p| p == &lw_path) {
+                        classpath.insert(0, lw_path);
+                    }
+                    if let Some(jar) = &com_mod_jar {
+                        classpath.insert(0, jar.clone());
+                        if let Some(tc) = com_tweaker {
+                            tweaks.push(tc.to_string());
+                        }
+                    }
+                    if let Some(of_jar) = &optifine_jar {
+                        classpath.insert(0, of_jar.clone());
+                        tweaks.push("optifine.OptiFineTweaker".to_string());
+                    }
+                    main_class = "net.minecraft.launchwrapper.Launch".to_string();
+                }
+            }
+        }
+
         let mc_args_tmpl = ver_json.get("minecraftArguments").and_then(|v| v.as_str()).unwrap_or("");
         let game_dir = if settings.game_dir.trim().is_empty() {
             paths::game_dir().display().to_string()
@@ -260,10 +304,21 @@ pub fn spawn_launch(
         for tok in settings.jvm_args.split_whitespace() {
             jvm.push(tok.to_string());
         }
+        jvm.push(format!("-Dcom.launcher.version={}", version::APP_VERSION));
+        jvm.push(format!("-Dcom.mc.version={}", version_id));
+        if let Some(tag) = mod_updater::read_installed_tag(&version_id) {
+            jvm.push(format!("-Dcom.mod.version={}", tag));
+        }
+        jvm.push(format!("-Dcom.account.name={}", account.username));
+        jvm.push(format!("-Dcom.account.uuid={}", account.uuid));
+        let avatar_file = paths::avatars_dir().join(format!("{}.bgra", account.uuid));
+        if avatar_file.is_file() {
+            jvm.push(format!("-Dcom.avatar.path={}", avatar_file.display()));
+        }
         jvm.push(format!("-Djava.library.path={}", natives_dir.display()));
         jvm.push("-cp".to_string());
         jvm.push(cp);
-        jvm.push(main_class.to_string());
+        jvm.push(main_class);
 
         let filled_args = mc_args_tmpl
             .replace("${auth_player_name}", &account.username)
@@ -277,6 +332,10 @@ pub fn spawn_launch(
             .replace("${user_type}", "msa");
         for tok in filled_args.split_whitespace() {
             jvm.push(tok.to_string());
+        }
+        for tc in tweaks {
+            jvm.push("--tweakClass".to_string());
+            jvm.push(tc);
         }
         if settings.fullscreen {
             jvm.push("--fullscreen".to_string());

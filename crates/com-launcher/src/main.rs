@@ -7,6 +7,7 @@ mod http;
 mod icons;
 mod jre;
 mod minecraft;
+mod mod_updater;
 mod servers;
 mod sha;
 mod sysinfo;
