@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::Sender;
@@ -354,17 +355,23 @@ pub fn spawn_launch(
         }
 
         send_status(&format!("Launching Minecraft {}...", version_id));
+        let launch_java = {
+            let javaw = java_exe.with_file_name("javaw.exe");
+            if javaw.is_file() { javaw } else { java_exe.clone() }
+        };
         let mut cmd = if !settings.wrapper_cmd.trim().is_empty() {
             let mut c = Command::new(settings.wrapper_cmd.trim());
-            c.arg(&java_exe);
+            c.arg(&launch_java);
             c
         } else {
-            Command::new(&java_exe)
+            Command::new(&launch_java)
         };
         cmd.args(&jvm)
             .current_dir(&game_dir)
+            .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stderr(Stdio::null())
+            .creation_flags(0x0800_0000);
 
         match cmd.spawn() {
             Ok(mut child) => {
