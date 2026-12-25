@@ -1,7 +1,7 @@
 pub const APP_NAME: &str = "Com";
 pub const APP_DISPLAY_NAME: &str = "Com";
 pub const APP_FULL_NAME: &str = "Com Client";
-pub const APP_VERSION: &str = "2026-12-25";
+pub const APP_VERSION: &str = "2026-12-26";
 pub const PUBLISHER: &str = "elistrrdev";
 pub const REPO_URL: &str = "https://github.com/elistrrdev/Com";
 pub const RELEASES_URL: &str = "https://github.com/elistrrdev/Com/releases";

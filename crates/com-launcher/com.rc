@@ -19,12 +19,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "elistrrdev"
             VALUE "FileDescription", "Com"
-            VALUE "FileVersion", "2026-12-25"
+            VALUE "FileVersion", "2026-12-26"
             VALUE "InternalName", "Com"
             VALUE "LegalCopyright", "Copyright (c) 2026 elistrrdev. All rights reserved."
             VALUE "OriginalFilename", "Com.exe"
             VALUE "ProductName", "Com"
-            VALUE "ProductVersion", "2026-12-25"
+            VALUE "ProductVersion", "2026-12-26"
         END
     END
     BLOCK "VarFileInfo"

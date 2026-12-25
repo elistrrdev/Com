@@ -50,12 +50,12 @@ fn main() {
                  BEGIN\n\
                      VALUE \"CompanyName\", \"elistrrdev\"\n\
                      VALUE \"FileDescription\", \"Com Setup\"\n\
-                     VALUE \"FileVersion\", \"2026-12-25\"\n\
+                     VALUE \"FileVersion\", \"2026-12-26\"\n\
                      VALUE \"InternalName\", \"Com-Installer\"\n\
                      VALUE \"LegalCopyright\", \"Copyright (c) 2026 elistrrdev. All rights reserved.\"\n\
                      VALUE \"OriginalFilename\", \"Com-Installer.exe\"\n\
                      VALUE \"ProductName\", \"Com\"\n\
-                     VALUE \"ProductVersion\", \"2026-12-25\"\n\
+                     VALUE \"ProductVersion\", \"2026-12-26\"\n\
                  END\n\
              END\n\
              BLOCK \"VarFileInfo\"\n\
