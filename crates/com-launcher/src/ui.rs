@@ -38,10 +38,11 @@ const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo.png");
 const LOGO_GREY_PNG: &[u8] = include_bytes!("../../../assets/logo-grey.png");
 const WALLPAPER_PNG: &[u8] = include_bytes!("../../../assets/wallpaper/background.png");
 const RELEASE_BANNER_PNG: &[u8] = include_bytes!("../../../assets/wallpaper/releases/v2026-12-25.png");
-const FONT_DM_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/static/DMSans-Regular.ttf");
-const FONT_DM_MEDIUM: &[u8] = include_bytes!("../../../assets/fonts/static/DMSans-Medium.ttf");
-const FONT_DM_SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/static/DMSans-SemiBold.ttf");
-const FONT_DM_BOLD: &[u8] = include_bytes!("../../../assets/fonts/static/DMSans-Bold.ttf");
+const FONT_BARLOW_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/Barlow/Barlow-Regular.ttf");
+const FONT_BARLOW_MEDIUM: &[u8] = include_bytes!("../../../assets/fonts/Barlow/Barlow-Medium.ttf");
+const FONT_BARLOW_SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/Barlow/Barlow-SemiBold.ttf");
+const FONT_BARLOW_BOLD: &[u8] = include_bytes!("../../../assets/fonts/Barlow/Barlow-Bold.ttf");
+const FONT_BARLOW_EXTRABOLD: &[u8] = include_bytes!("../../../assets/fonts/Barlow/Barlow-ExtraBold.ttf");
 
 pub const BASE_WIDTH: i32 = 960;
 pub const BASE_HEIGHT: i32 = 600;
@@ -330,12 +331,12 @@ fn inside(x: f32, y: f32, r: D2D_RECT_F) -> bool {
     x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
 }
 
-fn build_dm_sans_collection(dwrite: &IDWriteFactory) -> Option<IDWriteFontCollection> {
+fn build_barlow_collection(dwrite: &IDWriteFactory) -> Option<IDWriteFontCollection> {
     let f5: IDWriteFactory5 = dwrite.cast().ok()?;
     let loader = unsafe { f5.CreateInMemoryFontFileLoader().ok()? };
     unsafe { f5.RegisterFontFileLoader(&loader).ok()? };
     let builder = unsafe { f5.CreateFontSetBuilder().ok()? };
-    for data in [FONT_DM_REGULAR, FONT_DM_MEDIUM, FONT_DM_SEMIBOLD, FONT_DM_BOLD] {
+    for data in [FONT_BARLOW_REGULAR, FONT_BARLOW_MEDIUM, FONT_BARLOW_SEMIBOLD, FONT_BARLOW_BOLD, FONT_BARLOW_EXTRABOLD] {
         if let Ok(ff) = unsafe { loader.CreateInMemoryFontFileReference(dwrite, data.as_ptr() as *const _, data.len() as u32, None) } {
             let _ = unsafe { builder.AddFontFile(&ff) };
         }
@@ -383,24 +384,24 @@ impl Renderer {
     pub fn new() -> windows::core::Result<Self> {
         let d2d: ID2D1Factory = unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)? };
         let dwrite: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)? };
-        let col = build_dm_sans_collection(&dwrite);
-        let fam = if col.is_some() { "DM Sans" } else { "Segoe UI" };
+        let col = build_barlow_collection(&dwrite);
+        let fam = if col.is_some() { "Barlow" } else { "Segoe UI" };
         let c = col.as_ref();
         Ok(Self {
-            fmt_nav: make_format(&dwrite, c, fam, 12.5, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_btn: make_format(&dwrite, c, fam, 12.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_btn_left: make_format(&dwrite, c, fam, 12.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_hero: make_format(&dwrite, c, fam, 21.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_title: make_format(&dwrite, c, fam, 26.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_section: make_format(&dwrite, c, fam, 14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_body: make_format(&dwrite, c, fam, 12.5, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false),
-            fmt_body_bold: make_format(&dwrite, c, fam, 13.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_body_center: make_format(&dwrite, c, fam, 12.5, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false),
-            fmt_small: make_format(&dwrite, c, fam, 11.5, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_small_right: make_format(&dwrite, c, fam, 11.5, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_small_center: make_format(&dwrite, c, fam, 11.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_tooltip: make_format(&dwrite, c, fam, 11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_code: make_format(&dwrite, c, fam, 20.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_nav: make_format(&dwrite, c, fam, 13.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_btn: make_format(&dwrite, c, fam, 13.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_btn_left: make_format(&dwrite, c, fam, 13.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_hero: make_format(&dwrite, c, fam, 22.0, windows::Win32::Graphics::DirectWrite::DWRITE_FONT_WEIGHT(800), DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_title: make_format(&dwrite, c, fam, 27.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_section: make_format(&dwrite, c, fam, 14.5, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_body: make_format(&dwrite, c, fam, 13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false),
+            fmt_body_bold: make_format(&dwrite, c, fam, 14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_body_center: make_format(&dwrite, c, fam, 13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false),
+            fmt_small: make_format(&dwrite, c, fam, 12.0, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_small_right: make_format(&dwrite, c, fam, 12.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_small_center: make_format(&dwrite, c, fam, 11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_tooltip: make_format(&dwrite, c, fam, 12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_code: make_format(&dwrite, c, fam, 21.0, windows::Win32::Graphics::DirectWrite::DWRITE_FONT_WEIGHT(800), DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
             logo_src: image_scale::decode_png(LOGO_PNG),
             logo_grey_src: image_scale::decode_png(LOGO_GREY_PNG),
             wall_src: image_scale::decode_png(WALLPAPER_PNG),
