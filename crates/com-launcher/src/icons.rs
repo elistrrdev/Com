@@ -97,20 +97,62 @@ pub fn draw_user(rt: &ID2D1HwndRenderTarget, b: &ID2D1SolidColorBrush, cx: f32, 
 }
 
 pub fn draw_gear(rt: &ID2D1HwndRenderTarget, b: &ID2D1SolidColorBrush, cx: f32, cy: f32, r: f32) {
+    use windows::core::Interface;
+    use windows::Win32::Graphics::Direct2D::Common::{D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED, D2D1_FILL_MODE_ALTERNATE, D2D_SIZE_F};
+    use windows::Win32::Graphics::Direct2D::{D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_SMALL, D2D1_SWEEP_DIRECTION_CLOCKWISE};
     unsafe {
-        rt.DrawEllipse(&D2D1_ELLIPSE { point: pt(cx, cy), radiusX: r * 0.58, radiusY: r * 0.58 }, b, 1.5, None);
-        rt.DrawEllipse(&D2D1_ELLIPSE { point: pt(cx, cy), radiusX: r * 0.24, radiusY: r * 0.24 }, b, 1.3, None);
-        for i in 0..8 {
-            let a = (i as f32) * std::f32::consts::FRAC_PI_4;
-            let (s, c) = a.sin_cos();
-            rt.DrawLine(
-                pt(cx + c * r * 0.62, cy + s * r * 0.62),
-                pt(cx + c * r * 1.0, cy + s * r * 1.0),
-                b,
-                1.8,
-                None,
-            );
+        let Ok(factory_raw) = rt.GetFactory() else { return };
+        let Ok(d2d) = factory_raw.cast::<ID2D1Factory>() else { return };
+        let Ok(geo) = d2d.CreatePathGeometry() else { return };
+        let Ok(sink) = geo.Open() else { return };
+        sink.SetFillMode(D2D1_FILL_MODE_ALTERNATE);
+
+        let outer_r = r * 1.02;
+        let root_r = r * 0.72;
+        let hole_r = r * 0.31;
+        let teeth = 8;
+        let step = std::f32::consts::TAU / (teeth as f32);
+        let tip_half = step * 0.16;
+        let base_half = step * 0.25;
+
+        for i in 0..teeth {
+            let a = (i as f32) * step;
+            let p0 = pt(cx + root_r * (a - base_half).cos(), cy + root_r * (a - base_half).sin());
+            let p1 = pt(cx + outer_r * (a - tip_half).cos(), cy + outer_r * (a - tip_half).sin());
+            let p2 = pt(cx + outer_r * (a + tip_half).cos(), cy + outer_r * (a + tip_half).sin());
+            let p3 = pt(cx + root_r * (a + base_half).cos(), cy + root_r * (a + base_half).sin());
+            if i == 0 {
+                sink.BeginFigure(p0, D2D1_FIGURE_BEGIN_FILLED);
+            } else {
+                sink.AddLine(p0);
+            }
+            sink.AddLine(p1);
+            sink.AddLine(p2);
+            sink.AddLine(p3);
         }
+        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+
+        let h_start = pt(cx + hole_r, cy);
+        let h_mid = pt(cx - hole_r, cy);
+        sink.BeginFigure(h_start, D2D1_FIGURE_BEGIN_FILLED);
+        sink.AddArc(&D2D1_ARC_SEGMENT {
+            point: h_mid,
+            size: D2D_SIZE_F { width: hole_r, height: hole_r },
+            rotationAngle: 0.0,
+            sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+            arcSize: D2D1_ARC_SIZE_SMALL,
+        });
+        sink.AddArc(&D2D1_ARC_SEGMENT {
+            point: h_start,
+            size: D2D_SIZE_F { width: hole_r, height: hole_r },
+            rotationAngle: 0.0,
+            sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+            arcSize: D2D1_ARC_SIZE_SMALL,
+        });
+        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+
+        let _ = sink.Close();
+        rt.FillGeometry(&geo, b, None);
     }
 }
 
