@@ -2,28 +2,28 @@
 
 mod http;
 
-use std::cell::RefCell;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::ptr;
+use std::sync::atomic::{AtomicPtr, Ordering};
 use std::thread;
 
-use com_shared::{colors, paths, payload, version};
+use com_shared::{colors, image_scale, paths, payload, version};
 use windows::core::{Interface, PCSTR, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{
-    CloseHandle, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
-};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateDIBSection, CreateFontIndirectW,
-    CreateFontW, CreatePen, CreateSolidBrush, DeleteDC, DeleteObject, DrawFocusRect, DrawTextW,
-    FillRect, GetDC, GetDeviceCaps, GetSysColor, GetTextExtentPoint32W, InvalidateRect, LineTo,
-    MapWindowPoints, MoveToEx, RedrawWindow, ReleaseDC, SelectObject, SetBkColor, SetBkMode,
-    SetTextColor, UpdateWindow, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CLEARTYPE_QUALITY,
-    COLOR_3DFACE, DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS,
-    DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, FW_BOLD, FW_SEMIBOLD, HBITMAP, HBRUSH,
-    HDC, HFONT, LOGPIXELSY, PAINTSTRUCT, PS_SOLID, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME,
-    RDW_INVALIDATE, RDW_UPDATENOW, SRCCOPY, TRANSPARENT, BeginPaint, EndPaint,
+    BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateDIBSection,
+    CreateFontIndirectW, CreateFontW, CreatePen, CreateSolidBrush, DeleteDC, DeleteObject,
+    DrawFocusRect, DrawTextW, EndPaint, FillRect, GetDC, GetDeviceCaps, GetSysColor,
+    GetTextExtentPoint32W, InvalidateRect, LineTo, MapWindowPoints, MoveToEx, RedrawWindow,
+    ReleaseDC, SelectObject, SetBkColor, SetBkMode, SetTextColor, UpdateWindow, BITMAPINFO,
+    BITMAPINFOHEADER, BI_RGB, CLEARTYPE_QUALITY, COLOR_3DFACE, DEFAULT_CHARSET, DIB_RGB_COLORS,
+    DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
+    DT_WORDBREAK, FW_BOLD, FW_SEMIBOLD, HBITMAP, HBRUSH, HDC, HFONT, LOGPIXELSY, PAINTSTRUCT,
+    PS_SOLID, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW, SRCCOPY,
+    TRANSPARENT,
 };
 use windows::Win32::Storage::FileSystem::{
     GetDiskFreeSpaceExW, MoveFileExW, SetFileAttributesW, FILE_ATTRIBUTE_NORMAL,
@@ -59,34 +59,35 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_LEFT, VK_NEXT, VK_PRIOR, VK_RIGHT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::Shell::{
-    FOLDERID_CommonPrograms, FOLDERID_PublicDesktop, FOLDERID_ProgramFiles,
-    IFileOpenDialog, IShellItem, IShellLinkW, SHChangeNotify, SHGetKnownFolderPath, ShellExecuteW,
-    ShellLink, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, KF_FLAG_DEFAULT,
-    SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SIGDN_FILESYSPATH,
+    FOLDERID_CommonPrograms, FOLDERID_ProgramFiles, FOLDERID_PublicDesktop, IFileOpenDialog,
+    IShellItem, IShellLinkW, SHChangeNotify, SHGetKnownFolderPath, ShellExecuteW, ShellLink,
+    FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, KF_FLAG_DEFAULT, SHCNE_ASSOCCHANGED,
+    SHCNF_IDLIST, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AdjustWindowRectEx, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow,
-    DispatchMessageW, DrawIconEx, GetClientRect, GetDlgCtrlID, GetMessageW,
-    GetParent, GetSystemMetrics, GetWindowLongPtrW, GetWindowTextW,
-    IsDialogMessageW, LoadCursorW, LoadImageW, MessageBoxW,
-    PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageW, SetTimer, KillTimer,
-    SetWindowLongPtrW, SetWindowTextW, ShowWindow, SystemParametersInfoW, TranslateMessage,
-    BM_GETCHECK, BM_SETCHECK, BS_DEFPUSHBUTTON, BS_PUSHBUTTON,
-    CS_HREDRAW, CS_VREDRAW, DI_NORMAL, DLGC_BUTTON, DM_GETDEFID, EN_CHANGE, ES_AUTOHSCROLL,
-    ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GWLP_USERDATA, HICON,
-    IDC_ARROW, IDCANCEL, IMAGE_ICON, LBS_NOINTEGRALHEIGHT, LBS_NOSEL, LR_DEFAULTCOLOR,
-    MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING,
-    MB_OK, MB_OKCANCEL, MB_YESNO, MSG, NONCLIENTMETRICSW, SM_CXICON, SM_CXSMICON, SM_CYICON,
-    SM_CYSMICON, SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS, SPI_GETWORKAREA, SW_HIDE,
-    SW_SHOW, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_APP, WM_CLOSE, WM_COMMAND,
-    WM_CREATE, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC,
+    AdjustWindowRectEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+    GetClientRect, GetDlgCtrlID, GetMessageW, GetParent, GetSystemMetrics, GetWindowLongPtrW,
+    GetWindowTextW, IsDialogMessageW, LoadCursorW, LoadImageW, MessageBoxW, PostMessageW,
+    PostQuitMessage, RegisterClassExW, SendMessageW, KillTimer, SetTimer, SetWindowLongPtrW,
+    SetWindowTextW, ShowWindow, SystemParametersInfoW, TranslateMessage, BM_GETCHECK,
+    BM_SETCHECK, BN_CLICKED, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CS_HREDRAW, CS_VREDRAW,
+    DLGC_BUTTON, DM_GETDEFID, EN_CHANGE, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE,
+    ES_READONLY, GWLP_USERDATA, HICON, HTCLIENT, IDC_ARROW, IDCANCEL, IDOK, IDYES, IMAGE_ICON,
+    LBS_NOINTEGRALHEIGHT, LBS_NOSEL, LB_ADDSTRING, LB_SETTOPINDEX, LR_DEFAULTCOLOR,
+    MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK,
+    MB_OKCANCEL, MB_YESNO, MSG, NONCLIENTMETRICSW, SB_PAGEDOWN, SB_PAGEUP, SM_CXICON, SM_CXSMICON,
+    SM_CYICON, SM_CYSMICON, SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS, SPI_GETWORKAREA,
+    SW_HIDE, SW_SHOW, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_APP, WM_CLOSE,
+    WM_COMMAND, WM_CREATE, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC,
     WM_DESTROY, WM_ENABLE, WM_ERASEBKGND, WM_GETDLGCODE, WM_GETFONT, WM_KEYDOWN, WM_KEYUP,
     WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_PAINT, WM_SETFOCUS, WM_SETFONT, WM_SETICON,
-    WM_SETTEXT, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED, WM_TIMER, WM_USER,
+    WM_SETTINGCHANGE, WM_SETTEXT, WM_SYSCOLORCHANGE, WM_THEMECHANGED, WM_TIMER, WM_USER,
     WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_CLIENTEDGE, WS_EX_CONTROLPARENT,
     WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
-    IDOK, IDYES, BN_CLICKED, LB_ADDSTRING, LB_SETTOPINDEX, SB_PAGEDOWN, SB_PAGEUP, HTCLIENT,
 };
+
+const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo.png");
+const LOGO_BG_PNG: &[u8] = include_bytes!("../../../assets/logo-bg.png");
 
 const IDI_COM: u16 = 1;
 const IDI_LOGO: u16 = 2;
@@ -183,7 +184,8 @@ struct State {
     body_font: HFONT,
     bold_font: HFONT,
     title_font: HFONT,
-    header_icon: HICON,
+    header_size: i32,
+    header_bgra: Option<Vec<u8>>,
     watermark: HBITMAP,
     license_edit: HWND,
     accept_check: HWND,
@@ -216,8 +218,16 @@ struct State {
     allow_dark_fn: Option<extern "system" fn(HWND, bool) -> bool>,
 }
 
-thread_local! {
-    static ST: RefCell<Option<State>> = const { RefCell::new(None) };
+static STATE_PTR: AtomicPtr<State> = AtomicPtr::new(ptr::null_mut());
+
+unsafe fn state_mut() -> Option<&'static mut State> {
+    let p = STATE_PTR.load(Ordering::Relaxed);
+    if p.is_null() { None } else { Some(&mut *p) }
+}
+
+unsafe fn state_ref() -> Option<&'static State> {
+    let p = STATE_PTR.load(Ordering::Relaxed);
+    if p.is_null() { None } else { Some(&*p) }
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -238,6 +248,57 @@ fn r(dpi: i32, x: i32, y: i32, w: i32, h: i32) -> RECT {
         top: s(dpi, y),
         right: s(dpi, x + w),
         bottom: s(dpi, y + h),
+    }
+}
+
+fn blit_bgra_premul(dc: HDC, dst_x: i32, dst_y: i32, w: i32, h: i32, bgra: &[u8], bg_colorref: u32) {
+    let uw = w.max(1) as usize;
+    let uh = h.max(1) as usize;
+    if bgra.len() < uw * uh * 4 {
+        return;
+    }
+    let br = (bg_colorref & 0xff) as u32;
+    let bg = ((bg_colorref >> 8) & 0xff) as u32;
+    let bb = ((bg_colorref >> 16) & 0xff) as u32;
+    let mut blended = vec![0u8; uw * uh * 4];
+    for i in 0..(uw * uh) {
+        let sb = bgra[i * 4] as u32;
+        let sg = bgra[i * 4 + 1] as u32;
+        let sr = bgra[i * 4 + 2] as u32;
+        let sa = bgra[i * 4 + 3] as u32;
+        let inv = 255 - sa;
+        blended[i * 4] = (sb + (bb * inv + 127) / 255).min(255) as u8;
+        blended[i * 4 + 1] = (sg + (bg * inv + 127) / 255).min(255) as u8;
+        blended[i * 4 + 2] = (sr + (br * inv + 127) / 255).min(255) as u8;
+        blended[i * 4 + 3] = 255;
+    }
+    let bi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut bits = ptr::null_mut();
+    unsafe {
+        let screen = GetDC(HWND::default());
+        let bmp = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &mut bits, None, 0).unwrap_or_default();
+        ReleaseDC(HWND::default(), screen);
+        if bmp.0.is_null() || bits.is_null() {
+            return;
+        }
+        ptr::copy_nonoverlapping(blended.as_ptr(), bits as *mut u8, blended.len());
+        let mem = CreateCompatibleDC(dc);
+        let old = SelectObject(mem, bmp);
+        let _ = BitBlt(dc, dst_x, dst_y, w, h, mem, 0, 0, SRCCOPY);
+        SelectObject(mem, old);
+        let _ = DeleteDC(mem);
+        let _ = DeleteObject(bmp);
     }
 }
 
@@ -439,8 +500,20 @@ fn apply_theme(st: &mut State) {
         }
         let d: i32 = if dark { 1 } else { 0 };
         unsafe {
-            if DwmSetWindowAttribute(st.hwnd, windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(20), &d as *const _ as *const _, 4).is_err() {
-                let _ = DwmSetWindowAttribute(st.hwnd, windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(19), &d as *const _ as *const _, 4);
+            if DwmSetWindowAttribute(
+                st.hwnd,
+                windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(20),
+                &d as *const _ as *const _,
+                4,
+            )
+            .is_err()
+            {
+                let _ = DwmSetWindowAttribute(
+                    st.hwnd,
+                    windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(19),
+                    &d as *const _ as *const _,
+                    4,
+                );
             }
         }
         theme_control(st.license_edit, dark, "DarkMode_Explorer", st.allow_dark_fn);
@@ -506,7 +579,7 @@ fn make_watermark(w: i32, h: i32) -> HBITMAP {
         },
         ..Default::default()
     };
-    let mut bits = std::ptr::null_mut();
+    let mut bits = ptr::null_mut();
     unsafe {
         let screen = GetDC(HWND::default());
         let bmp = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &mut bits, None, 0).unwrap_or_default();
@@ -523,13 +596,16 @@ fn make_watermark(w: i32, h: i32) -> HBITMAP {
             let cb = (26.0 + 52.0 * t) as u8;
             fill(dc, RECT { left: 0, top: y, right: w, bottom: y + 1 }, rgb(cr, cg, cb));
         }
-        let hinst = GetModuleHandleW(None).unwrap_or_default();
+
         let icon_size = w * 2 / 3;
-        if let Ok(big) = LoadImageW(hinst, PCWSTR(IDI_LOGO as *const u16), IMAGE_ICON, icon_size, icon_size, LR_DEFAULTCOLOR) {
-            let hi = HICON(big.0);
-            let _ = DrawIconEx(dc, (w - icon_size) / 2, h / 2 - icon_size, hi, icon_size, icon_size, 0, None, DI_NORMAL);
-            let _ = DestroyIcon(hi);
+        let icon_x = (w - icon_size) / 2;
+        let icon_y = h / 2 - icon_size;
+        let mid_t = ((icon_y + icon_size / 2).max(0) as f32) / h as f32;
+        let mid_bg = rgb((14.0 + 18.0 * mid_t) as u8, (18.0 + 28.0 * mid_t) as u8, (26.0 + 52.0 * mid_t) as u8);
+        if let Some(bgra) = image_scale::decode_png_bgra_sized(LOGO_PNG, icon_size as u32, icon_size as u32) {
+            blit_bgra_premul(dc, icon_x, icon_y, icon_size, icon_size, &bgra, mid_bg);
         }
+
         let height = -(h * 9 / 100);
         let fam = wide("Segoe UI");
         let f1 = CreateFontW(height, 0, 0, 0, FW_BOLD.0 as i32, 0, 0, 0, DEFAULT_CHARSET.0 as u32, 0, 0, CLEARTYPE_QUALITY.0 as u32, 0, PCWSTR(fam.as_ptr()));
@@ -574,8 +650,7 @@ fn default_dir() -> String {
     if !existing.is_empty() {
         return existing;
     }
-    let pf = known_folder(&FOLDERID_ProgramFiles);
-    format!("{}\\{}", pf, version::INSTALL_DIR_NAME)
+    format!("{}\\{}", known_folder(&FOLDERID_ProgramFiles), version::INSTALL_DIR_NAME)
 }
 
 fn start_menu_shortcut() -> String {
@@ -620,7 +695,15 @@ fn com_processes() -> Vec<u32> {
 fn msgbox(owner: HWND, text: &str, caption: &str, flags: u32) -> i32 {
     let t = wide(text);
     let c = wide(caption);
-    unsafe { MessageBoxW(owner, PCWSTR(t.as_ptr()), PCWSTR(c.as_ptr()), windows::Win32::UI::WindowsAndMessaging::MESSAGEBOX_STYLE(flags)).0 }
+    unsafe {
+        MessageBoxW(
+            owner,
+            PCWSTR(t.as_ptr()),
+            PCWSTR(c.as_ptr()),
+            windows::Win32::UI::WindowsAndMessaging::MESSAGEBOX_STYLE(flags),
+        )
+        .0
+    }
 }
 
 fn close_com(owner: HWND, update_mode: bool, update_pid: u32) -> bool {
@@ -706,7 +789,7 @@ fn delete_file_retry(path: &Path) {
 }
 
 fn delete_self_soon(path: &str) {
-    let cmd_exe = format!("{}\\cmd.exe", env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string()) + "\\System32");
+    let cmd_exe = format!("{}\\System32\\cmd.exe", env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string()));
     let cmd = format!("\"{}\" /c ping 127.0.0.1 -n 3 >nul & del /f /q \"{}\"", cmd_exe, path);
     let mut cmd_w = wide(&cmd);
     let exe_w = wide(&cmd_exe);
@@ -742,8 +825,7 @@ fn spawn_license_fetch(hwnd: HWND) {
     let hwnd_val = hwnd.0 as isize;
     thread::spawn(move || {
         let res = http::fetch_https_text("raw.githubusercontent.com", "/elistrrdev/com/main/LICENSE");
-        let boxed = Box::new(res);
-        let raw = Box::into_raw(boxed);
+        let raw = Box::into_raw(Box::new(res));
         unsafe {
             let _ = PostMessageW(HWND(hwnd_val as *mut _), WM_LICENSE_DONE, WPARAM(0), LPARAM(raw as isize));
         }
@@ -770,11 +852,7 @@ fn spawn_install(hwnd: HWND, dir: String, start_menu: bool, desktop: bool, updat
         let hwnd = HWND(hwnd_val as *mut _);
         unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
 
-        post_status(
-            hwnd,
-            if update_mode { "Waiting for com to close..." } else { "Checking for a running com..." }.to_string(),
-            5,
-        );
+        post_status(hwnd, if update_mode { "Waiting for com to close..." } else { "Checking for a running com..." }.to_string(), 5);
         if !close_com(hwnd, update_mode, update_pid) {
             post_done(hwnd, false, "Setup was cancelled because com is still running.".to_string());
             unsafe { CoUninitialize() };
@@ -862,19 +940,7 @@ fn spawn_install(hwnd: HWND, dir: String, start_menu: bool, desktop: bool, updat
         unsafe {
             let mut key = HKEY::default();
             let uk = wide(version::UNINSTALL_REG_KEY);
-            if RegCreateKeyExW(
-                HKEY_LOCAL_MACHINE,
-                PCWSTR(uk.as_ptr()),
-                0,
-                None,
-                REG_OPTION_NON_VOLATILE,
-                KEY_WRITE | KEY_WOW64_64KEY,
-                None,
-                &mut key,
-                None,
-            )
-            .is_ok()
-            {
+            if RegCreateKeyExW(HKEY_LOCAL_MACHINE, PCWSTR(uk.as_ptr()), 0, None, REG_OPTION_NON_VOLATILE, KEY_WRITE | KEY_WOW64_64KEY, None, &mut key, None).is_ok() {
                 reg_write_sz(key, "DisplayName", version::APP_NAME);
                 reg_write_sz(key, "DisplayVersion", version::APP_VERSION);
                 reg_write_sz(key, "Publisher", version::PUBLISHER);
@@ -890,19 +956,7 @@ fn spawn_install(hwnd: HWND, dir: String, start_menu: bool, desktop: bool, updat
                 let _ = RegCloseKey(key);
             }
             let ak = wide(version::APP_REG_KEY);
-            if RegCreateKeyExW(
-                HKEY_LOCAL_MACHINE,
-                PCWSTR(ak.as_ptr()),
-                0,
-                None,
-                REG_OPTION_NON_VOLATILE,
-                KEY_WRITE | KEY_WOW64_64KEY,
-                None,
-                &mut key,
-                None,
-            )
-            .is_ok()
-            {
+            if RegCreateKeyExW(HKEY_LOCAL_MACHINE, PCWSTR(ak.as_ptr()), 0, None, REG_OPTION_NON_VOLATILE, KEY_WRITE | KEY_WOW64_64KEY, None, &mut key, None).is_ok() {
                 reg_write_sz(key, "InstallPath", &dir);
                 reg_write_sz(key, "Version", version::APP_VERSION);
                 let _ = RegCloseKey(key);
@@ -1056,10 +1110,8 @@ fn paint(st: &State, dc: HDC) {
         };
         draw_text(dc, st.bold_font, st.theme.text, r(dpi, 20, 11, 400, 18), title, DT_SINGLELINE.0);
         draw_text(dc, st.body_font, st.theme.subtext, r(dpi, 34, 30, 390, 18), &sub, DT_SINGLELINE.0 | DT_END_ELLIPSIS.0);
-        if !st.header_icon.0.is_null() {
-            unsafe {
-                let _ = DrawIconEx(dc, s(dpi, K_WIDTH - 49 - 8), s(dpi, 4), st.header_icon, s(dpi, 49), s(dpi, 49), 0, None, DI_NORMAL);
-            }
+        if let Some(bgra) = &st.header_bgra {
+            blit_bgra_premul(dc, s(dpi, K_WIDTH - 49 - 8), s(dpi, 4), st.header_size, st.header_size, bgra, st.theme.panel);
         }
 
         match st.page {
@@ -1135,10 +1187,7 @@ fn paint(st: &State, dc: HDC) {
 
 unsafe extern "system" fn check_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
-        m if m == BM_GETCHECK => {
-            let v = GetWindowLongPtrW(hwnd, GWLP_USERDATA);
-            LRESULT(if (v & 1) != 0 { 1 } else { 0 })
-        }
+        m if m == BM_GETCHECK => LRESULT(if (GetWindowLongPtrW(hwnd, GWLP_USERDATA) & 1) != 0 { 1 } else { 0 }),
         m if m == BM_SETCHECK => {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, if wp.0 == 1 { 1 } else { 0 });
             let _ = InvalidateRect(hwnd, None, false);
@@ -1192,63 +1241,54 @@ unsafe extern "system" fn check_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
             let bmp = CreateCompatibleBitmap(target, rc.right, rc.bottom);
             let old_bmp = SelectObject(dc, bmp);
 
-            ST.with(|cell| {
-                if let Some(st) = cell.borrow().as_ref() {
-                    let mut pts = [POINT { x: rc.left, y: rc.top }, POINT { x: rc.right, y: rc.bottom }];
-                    MapWindowPoints(hwnd, st.hwnd, &mut pts);
-                    let mapped_top = pts[0].y;
-                    let bg = if mapped_top >= s(st.dpi, K_BAND) {
-                        st.theme.content
-                    } else if st.page == Page::Welcome || st.page == Page::Finish {
-                        st.theme.panel
-                    } else if mapped_top < s(st.dpi, K_HEADER) {
-                        st.theme.panel
-                    } else {
-                        st.theme.content
-                    };
-                    fill(dc, rc, bg);
-                    let checked = (GetWindowLongPtrW(hwnd, GWLP_USERDATA) & 1) != 0;
-                    let bsz = s(st.dpi, 14);
-                    let brc = RECT {
-                        left: 0,
-                        top: (rc.bottom - bsz) / 2,
-                        right: bsz,
-                        bottom: (rc.bottom - bsz) / 2 + bsz,
-                    };
-                    if checked {
-                        fill(dc, brc, st.theme.accent);
-                        let pen = CreatePen(PS_SOLID, s(st.dpi, 2).max(1), windows::Win32::Foundation::COLORREF(st.theme.check));
-                        let old_pen = SelectObject(dc, pen);
-                        let _ = MoveToEx(dc, brc.left + bsz * 3 / 14, brc.top + bsz * 7 / 14, None);
-                        let _ = LineTo(dc, brc.left + bsz * 6 / 14, brc.top + bsz * 10 / 14);
-                        let _ = LineTo(dc, brc.left + bsz * 11 / 14, brc.top + bsz * 4 / 14);
-                        SelectObject(dc, old_pen);
-                        let _ = DeleteObject(pen);
-                    } else {
-                        fill(dc, brc, st.theme.field);
-                        frame(dc, brc, st.theme.box_border);
-                    }
-
-                    let mut lbl = [0u16; 256];
-                    let len = GetWindowTextW(hwnd, &mut lbl) as usize;
-                    let trc = RECT { left: bsz + s(st.dpi, 8), top: 0, right: rc.right, bottom: rc.bottom };
-                    let old_f = SelectObject(dc, st.body_font);
-                    SetBkMode(dc, TRANSPARENT);
-                    let tc = if IsWindowEnabled(hwnd).as_bool() { st.theme.text } else { st.theme.line };
-                    SetTextColor(dc, windows::Win32::Foundation::COLORREF(tc));
-                    let mut trc_mut = trc;
-                    DrawTextW(dc, &mut lbl[..len], &mut trc_mut, DT_SINGLELINE | DT_VCENTER);
-                    if st.keyboard_cues && GetFocus() == hwnd {
-                        let mut mrc = trc;
-                        DrawTextW(dc, &mut lbl[..len], &mut mrc, DT_SINGLELINE | DT_VCENTER | DT_CALCRECT);
-                        let h = mrc.bottom - mrc.top;
-                        let frc = RECT { left: trc.left - 2, top: (rc.bottom - h) / 2 - 1, right: mrc.right + 2, bottom: (rc.bottom + h) / 2 + 1 };
-                        SetTextColor(dc, windows::Win32::Foundation::COLORREF(st.theme.text));
-                        let _ = DrawFocusRect(dc, &frc);
-                    }
-                    SelectObject(dc, old_f);
+            if let Some(st) = state_ref() {
+                let mut pts = [POINT { x: rc.left, y: rc.top }, POINT { x: rc.right, y: rc.bottom }];
+                MapWindowPoints(hwnd, st.hwnd, &mut pts);
+                let mapped_top = pts[0].y;
+                let bg = if mapped_top >= s(st.dpi, K_BAND) {
+                    st.theme.content
+                } else if st.page == Page::Welcome || st.page == Page::Finish || mapped_top < s(st.dpi, K_HEADER) {
+                    st.theme.panel
+                } else {
+                    st.theme.content
+                };
+                fill(dc, rc, bg);
+                let checked = (GetWindowLongPtrW(hwnd, GWLP_USERDATA) & 1) != 0;
+                let bsz = s(st.dpi, 14);
+                let brc = RECT { left: 0, top: (rc.bottom - bsz) / 2, right: bsz, bottom: (rc.bottom - bsz) / 2 + bsz };
+                if checked {
+                    fill(dc, brc, st.theme.accent);
+                    let pen = CreatePen(PS_SOLID, s(st.dpi, 2).max(1), windows::Win32::Foundation::COLORREF(st.theme.check));
+                    let old_pen = SelectObject(dc, pen);
+                    let _ = MoveToEx(dc, brc.left + bsz * 3 / 14, brc.top + bsz * 7 / 14, None);
+                    let _ = LineTo(dc, brc.left + bsz * 6 / 14, brc.top + bsz * 10 / 14);
+                    let _ = LineTo(dc, brc.left + bsz * 11 / 14, brc.top + bsz * 4 / 14);
+                    SelectObject(dc, old_pen);
+                    let _ = DeleteObject(pen);
+                } else {
+                    fill(dc, brc, st.theme.field);
+                    frame(dc, brc, st.theme.box_border);
                 }
-            });
+
+                let mut lbl = [0u16; 256];
+                let len = GetWindowTextW(hwnd, &mut lbl) as usize;
+                let trc = RECT { left: bsz + s(st.dpi, 8), top: 0, right: rc.right, bottom: rc.bottom };
+                let old_f = SelectObject(dc, st.body_font);
+                SetBkMode(dc, TRANSPARENT);
+                let tc = if IsWindowEnabled(hwnd).as_bool() { st.theme.text } else { st.theme.line };
+                SetTextColor(dc, windows::Win32::Foundation::COLORREF(tc));
+                let mut trc_mut = trc;
+                DrawTextW(dc, &mut lbl[..len], &mut trc_mut, DT_SINGLELINE | DT_VCENTER);
+                if st.keyboard_cues && GetFocus() == hwnd {
+                    let mut mrc = trc;
+                    DrawTextW(dc, &mut lbl[..len], &mut mrc, DT_SINGLELINE | DT_VCENTER | DT_CALCRECT);
+                    let h = mrc.bottom - mrc.top;
+                    let frc = RECT { left: trc.left - 2, top: (rc.bottom - h) / 2 - 1, right: mrc.right + 2, bottom: (rc.bottom + h) / 2 + 1 };
+                    SetTextColor(dc, windows::Win32::Foundation::COLORREF(st.theme.text));
+                    let _ = DrawFocusRect(dc, &frc);
+                }
+                SelectObject(dc, old_f);
+            }
 
             let _ = BitBlt(target, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
             SelectObject(dc, old_bmp);
@@ -1346,26 +1386,8 @@ fn create_controls(st: &mut State) {
         inner.right -= s(dpi, 4);
         let _ = SendMessageW(st.license_edit, EM_SETRECTNP, WPARAM(0), LPARAM(&inner as *const _ as isize));
     }
-    st.accept_check = make_ctrl(
-        st.hwnd,
-        st.body_font,
-        CHECK_CLASS,
-        "I accept the terms of the License Agreement",
-        WS_TABSTOP.0,
-        0,
-        ID_ACCEPT,
-        r(dpi, 36, 292, 336, 22),
-    );
-    st.retry_button = make_ctrl(
-        st.hwnd,
-        st.body_font,
-        "BUTTON",
-        "&Retry",
-        BS_PUSHBUTTON as u32 | WS_TABSTOP.0,
-        0,
-        ID_RETRY,
-        r(dpi, 382, 290, 82, 25),
-    );
+    st.accept_check = make_ctrl(st.hwnd, st.body_font, CHECK_CLASS, "I accept the terms of the License Agreement", WS_TABSTOP.0, 0, ID_ACCEPT, r(dpi, 36, 292, 336, 22));
+    st.retry_button = make_ctrl(st.hwnd, st.body_font, "BUTTON", "&Retry", BS_PUSHBUTTON as u32 | WS_TABSTOP.0, 0, ID_RETRY, r(dpi, 382, 290, 82, 25));
 
     st.path_edit = make_ctrl(st.hwnd, st.body_font, "EDIT", "", ES_AUTOHSCROLL as u32 | WS_TABSTOP.0, WS_EX_CLIENTEDGE.0, ID_PATH, r(dpi, 50, 154, 310, 24));
     st.browse_button = make_ctrl(st.hwnd, st.body_font, "BUTTON", "B&rowse...", BS_PUSHBUTTON as u32 | WS_TABSTOP.0, 0, ID_BROWSE, r(dpi, 370, 153, 82, 26));
@@ -1392,155 +1414,126 @@ fn create_controls(st: &mut State) {
 }
 
 fn on_command(id: i32, code: u16) {
-    let mut launch_after: Option<String> = None;
-    let mut do_browse: Option<(HWND, HWND)> = None;
-    let mut do_retry: Option<HWND> = None;
-    let mut do_destroy: Option<HWND> = None;
-
-    ST.with(|cell| {
-        let mut borrow = cell.borrow_mut();
-        let Some(st) = borrow.as_mut() else {
-            return;
-        };
-        match id {
-            ID_NEXT => {
-                if !unsafe { IsWindowEnabled(st.next_button) }.as_bool() {
-                    return;
-                }
-                match st.page {
-                    Page::Welcome => show_page(st, Page::License),
-                    Page::License if st.license_ready && is_checked(st.accept_check) => show_page(st, Page::Location),
-                    Page::Location => {
-                        let mut buf = [0u16; 520];
-                        let n = unsafe { GetWindowTextW(st.path_edit, &mut buf) } as usize;
-                        let dir = String::from_utf16_lossy(&buf[..n]).trim_end_matches(['\\', ' ']).to_string();
-                        if dir.len() < 3 || !Path::new(&dir).is_absolute() || dir.contains(['*', '?', '"', '<', '>', '|']) || Path::new(&dir).parent().is_none() {
-                            msgbox(st.hwnd, "Please choose a valid folder to install com in.", TITLE, MB_OK.0 | MB_ICONWARNING.0);
-                            return;
-                        }
-                        st.install_dir = dir;
-                        show_page(st, Page::Options);
+    let Some(st) = (unsafe { state_mut() }) else {
+        return;
+    };
+    match id {
+        ID_NEXT => {
+            if !unsafe { IsWindowEnabled(st.next_button) }.as_bool() {
+                return;
+            }
+            match st.page {
+                Page::Welcome => show_page(st, Page::License),
+                Page::License if st.license_ready && is_checked(st.accept_check) => show_page(st, Page::Location),
+                Page::Location => {
+                    let mut buf = [0u16; 520];
+                    let n = unsafe { GetWindowTextW(st.path_edit, &mut buf) } as usize;
+                    let dir = String::from_utf16_lossy(&buf[..n]).trim_end_matches(['\\', ' ']).to_string();
+                    if dir.len() < 3 || !Path::new(&dir).is_absolute() || dir.contains(['*', '?', '"', '<', '>', '|']) || Path::new(&dir).parent().is_none() {
+                        msgbox(st.hwnd, "Please choose a valid folder to install com in.", TITLE, MB_OK.0 | MB_ICONWARNING.0);
+                        return;
                     }
-                    Page::Options => {
-                        st.start_menu = is_checked(st.start_menu_check);
-                        st.desktop = is_checked(st.desktop_check);
-                        st.installing = true;
-                        st.progress = 0;
-                        st.status = "Preparing...".to_string();
-                        let hwnd = st.hwnd;
-                        let dir = st.install_dir.clone();
-                        let sm = st.start_menu;
-                        let dk = st.desktop;
-                        let lic = st.license_text.clone();
-                        show_page(st, Page::Install);
-                        spawn_install(hwnd, dir, sm, dk, false, 0, lic);
-                    }
-                    Page::Finish => {
-                        if is_checked(st.launch_check) {
-                            launch_after = Some(st.install_dir.clone());
-                        }
-                        do_destroy = Some(st.hwnd);
-                    }
-                    _ => {}
+                    st.install_dir = dir;
+                    show_page(st, Page::Options);
                 }
-            }
-            ID_BACK => {
-                match st.page {
-                    Page::License => show_page(st, Page::Welcome),
-                    Page::Location => show_page(st, Page::License),
-                    Page::Options => show_page(st, Page::Location),
-                    _ => {}
+                Page::Options => {
+                    st.start_menu = is_checked(st.start_menu_check);
+                    st.desktop = is_checked(st.desktop_check);
+                    st.installing = true;
+                    st.progress = 0;
+                    st.status = "Preparing...".to_string();
+                    let hwnd = st.hwnd;
+                    let dir = st.install_dir.clone();
+                    let sm = st.start_menu;
+                    let dk = st.desktop;
+                    let lic = st.license_text.clone();
+                    show_page(st, Page::Install);
+                    spawn_install(hwnd, dir, sm, dk, false, 0, lic);
                 }
-            }
-            ID_CANCEL => {
-                if st.installing {
-                    return;
-                }
-                if st.page == Page::Finish {
-                    if is_checked(st.launch_check) {
-                        launch_after = Some(st.install_dir.clone());
+                Page::Finish => {
+                    let launch = is_checked(st.launch_check);
+                    let dir = st.install_dir.clone();
+                    unsafe { let _ = DestroyWindow(st.hwnd); }
+                    if launch {
+                        launch_com(&dir);
                     }
-                    do_destroy = Some(st.hwnd);
-                } else if st.failed || msgbox(st.hwnd, "Are you sure you want to quit com Setup?", TITLE, MB_YESNO.0 | MB_ICONQUESTION.0) == IDYES.0 {
-                    if st.update_mode && Path::new(&format!("{}\\{}", st.install_dir, version::EXE_NAME)).exists() {
-                        launch_after = Some(st.install_dir.clone());
-                    }
-                    do_destroy = Some(st.hwnd);
                 }
+                _ => {}
             }
-            ID_ACCEPT if code == BN_CLICKED as u16 => {
-                let en = st.license_ready && is_checked(st.accept_check);
-                unsafe { let _ = EnableWindow(st.next_button, en); }
-            }
-            ID_RETRY if code == BN_CLICKED as u16 => {
-                st.license_loading = true;
-                st.license_ready = false;
-                let w = wide("Fetching latest license from GitHub...");
-                unsafe { let _ = SetWindowTextW(st.license_edit, PCWSTR(w.as_ptr())); }
-                show_page(st, Page::License);
-                do_retry = Some(st.hwnd);
-            }
-            ID_BROWSE if code == BN_CLICKED as u16 => {
-                do_browse = Some((st.hwnd, st.path_edit));
-            }
-            ID_PATH if code == EN_CHANGE as u16 => {
-                update_space(st);
-            }
-            _ => {}
         }
-    });
-
-    if let Some((o, e)) = do_browse {
-        browse_folder(o, e);
-    }
-    if let Some(h) = do_retry {
-        spawn_license_fetch(h);
-    }
-    if let Some(h) = do_destroy {
-        unsafe { let _ = DestroyWindow(h); }
-    }
-    if let Some(dir) = launch_after {
-        launch_com(&dir);
+        ID_BACK => match st.page {
+            Page::License => show_page(st, Page::Welcome),
+            Page::Location => show_page(st, Page::License),
+            Page::Options => show_page(st, Page::Location),
+            _ => {}
+        },
+        ID_CANCEL => {
+            if st.installing {
+                return;
+            }
+            if st.page == Page::Finish {
+                let launch = is_checked(st.launch_check);
+                let dir = st.install_dir.clone();
+                unsafe { let _ = DestroyWindow(st.hwnd); }
+                if launch {
+                    launch_com(&dir);
+                }
+            } else if st.failed || msgbox(st.hwnd, "Are you sure you want to quit com Setup?", TITLE, MB_YESNO.0 | MB_ICONQUESTION.0) == IDYES.0 {
+                let relaunch = st.update_mode && Path::new(&format!("{}\\{}", st.install_dir, version::EXE_NAME)).exists();
+                let dir = st.install_dir.clone();
+                unsafe { let _ = DestroyWindow(st.hwnd); }
+                if relaunch {
+                    launch_com(&dir);
+                }
+            }
+        }
+        ID_ACCEPT if code == BN_CLICKED as u16 => {
+            let en = st.license_ready && is_checked(st.accept_check);
+            unsafe { let _ = EnableWindow(st.next_button, en); }
+        }
+        ID_RETRY if code == BN_CLICKED as u16 => {
+            st.license_loading = true;
+            st.license_ready = false;
+            let w = wide("Fetching latest license from GitHub...");
+            unsafe { let _ = SetWindowTextW(st.license_edit, PCWSTR(w.as_ptr())); }
+            show_page(st, Page::License);
+            spawn_license_fetch(st.hwnd);
+        }
+        ID_BROWSE if code == BN_CLICKED as u16 => {
+            browse_folder(st.hwnd, st.path_edit);
+        }
+        ID_PATH if code == EN_CHANGE as u16 => {
+            update_space(st);
+        }
+        _ => {}
     }
 }
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_CREATE => {
-            let mut launch_update = None;
-            let mut do_fetch = false;
-            ST.with(|cell| {
-                if let Some(st) = cell.borrow_mut().as_mut() {
-                    st.hwnd = hwnd;
-                    create_controls(st);
-                    apply_theme(st);
-                    if st.update_mode {
-                        st.install_dir = default_dir();
-                        st.start_menu = Path::new(&start_menu_shortcut()).exists();
-                        st.desktop = Path::new(&desktop_shortcut()).exists();
-                        st.installing = true;
-                        st.progress = 0;
-                        st.status = "Preparing...".to_string();
-                        show_page(st, Page::Install);
-                        launch_update = Some((hwnd, st.install_dir.clone(), st.start_menu, st.desktop, st.update_pid));
-                    } else {
-                        st.license_loading = true;
-                        show_page(st, Page::Welcome);
-                        do_fetch = true;
-                    }
+            if let Some(st) = state_mut() {
+                st.hwnd = hwnd;
+                create_controls(st);
+                apply_theme(st);
+                if st.update_mode {
+                    st.install_dir = default_dir();
+                    st.start_menu = Path::new(&start_menu_shortcut()).exists();
+                    st.desktop = Path::new(&desktop_shortcut()).exists();
+                    st.installing = true;
+                    st.progress = 0;
+                    st.status = "Preparing...".to_string();
+                    show_page(st, Page::Install);
+                    spawn_install(hwnd, st.install_dir.clone(), st.start_menu, st.desktop, true, st.update_pid, String::new());
+                } else {
+                    st.license_loading = true;
+                    show_page(st, Page::Welcome);
+                    spawn_license_fetch(hwnd);
                 }
-            });
-            if do_fetch {
-                spawn_license_fetch(hwnd);
-            }
-            if let Some((h, d, sm, dk, pid)) = launch_update {
-                spawn_install(h, d, sm, dk, true, pid, String::new());
             }
             LRESULT(0)
         }
-        WM_GETFONT => {
-            ST.with(|cell| LRESULT(cell.borrow().as_ref().map(|s| s.body_font.0 as isize).unwrap_or(0)))
-        }
+        WM_GETFONT => LRESULT(state_ref().map(|s| s.body_font.0 as isize).unwrap_or(0)),
         DM_GETDEFID => LRESULT(((ID_NEXT as usize) | (0x534b << 16)) as isize),
         WM_ERASEBKGND => LRESULT(1),
         WM_PAINT => {
@@ -1551,11 +1544,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             let dc = CreateCompatibleDC(target);
             let bmp = CreateCompatibleBitmap(target, rc.right, rc.bottom);
             let old = SelectObject(dc, bmp);
-            ST.with(|cell| {
-                if let Some(st) = cell.borrow().as_ref() {
-                    paint(st, dc);
-                }
-            });
+            if let Some(st) = state_ref() {
+                paint(st, dc);
+            }
             let _ = BitBlt(target, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
             SelectObject(dc, old);
             let _ = DeleteObject(bmp);
@@ -1565,97 +1556,90 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORSTATIC => {
             let dc = HDC(wp.0 as *mut _);
-            ST.with(|cell| {
-                if let Some(st) = cell.borrow().as_ref() {
-                    SetTextColor(dc, windows::Win32::Foundation::COLORREF(st.theme.field_text));
-                    SetBkColor(dc, windows::Win32::Foundation::COLORREF(st.theme.field));
-                    LRESULT(st.theme.field_brush.0 as isize)
-                } else {
-                    LRESULT(0)
-                }
-            })
+            if let Some(st) = state_ref() {
+                SetTextColor(dc, windows::Win32::Foundation::COLORREF(st.theme.field_text));
+                SetBkColor(dc, windows::Win32::Foundation::COLORREF(st.theme.field));
+                LRESULT(st.theme.field_brush.0 as isize)
+            } else {
+                LRESULT(0)
+            }
         }
-        WM_CTLCOLORBTN => {
-            ST.with(|cell| LRESULT(cell.borrow().as_ref().map(|s| s.theme.content_brush.0 as isize).unwrap_or(0)))
-        }
+        WM_CTLCOLORBTN => LRESULT(state_ref().map(|s| s.theme.content_brush.0 as isize).unwrap_or(0)),
         WM_COMMAND => {
             on_command((wp.0 & 0xffff) as i32, ((wp.0 >> 16) & 0xffff) as u16);
             LRESULT(0)
         }
         WM_LICENSE_DONE => {
             let res = *Box::from_raw(lp.0 as *mut Result<String, String>);
-            ST.with(|cell| {
-                if let Some(st) = cell.borrow_mut().as_mut() {
-                    st.license_loading = false;
-                    match res {
-                        Ok(text) => {
-                            let shown = normalize_crlf_utf8(&text);
-                            st.license_text = text;
-                            st.license_ready = true;
-                            let w = wide(&shown);
-                            let _ = SetWindowTextW(st.license_edit, PCWSTR(w.as_ptr()));
-                            let _ = SendMessageW(st.license_edit, EM_SETSEL, WPARAM(0), LPARAM(0));
-                        }
-                        Err(err) => {
-                            st.license_ready = false;
-                            let w = wide(&format!("Failed to download the latest license from:\r\n{}\r\n\r\n{}\r\n\r\nPlease check your internet connection and click Retry.", version::LICENSE_RAW_URL, err));
-                            let _ = SetWindowTextW(st.license_edit, PCWSTR(w.as_ptr()));
-                        }
+            if let Some(st) = state_mut() {
+                st.license_loading = false;
+                match res {
+                    Ok(text) => {
+                        let shown = normalize_crlf_utf8(&text);
+                        st.license_text = text;
+                        st.license_ready = true;
+                        let w = wide(&shown);
+                        let _ = SetWindowTextW(st.license_edit, PCWSTR(w.as_ptr()));
+                        let _ = SendMessageW(st.license_edit, EM_SETSEL, WPARAM(0), LPARAM(0));
                     }
-                    if st.page == Page::License {
-                        show_page(st, Page::License);
+                    Err(err) => {
+                        st.license_ready = false;
+                        let w = wide(&format!(
+                            "Failed to download the latest license from:\r\n{}\r\n\r\n{}\r\n\r\nPlease check your internet connection and click Retry.",
+                            version::LICENSE_RAW_URL, err
+                        ));
+                        let _ = SetWindowTextW(st.license_edit, PCWSTR(w.as_ptr()));
                     }
                 }
-            });
+                if st.page == Page::License {
+                    show_page(st, Page::License);
+                }
+            }
             LRESULT(0)
         }
         WM_INSTALL_STATUS => {
             let text = *Box::from_raw(lp.0 as *mut String);
-            ST.with(|cell| {
-                if let Some(st) = cell.borrow_mut().as_mut() {
-                    st.status = text.clone();
-                    st.progress = wp.0 as i32;
-                    let w = wide(&text);
-                    let idx = SendMessageW(st.details_list, LB_ADDSTRING, WPARAM(0), LPARAM(w.as_ptr() as isize));
-                    let _ = SendMessageW(st.details_list, LB_SETTOPINDEX, WPARAM(idx.0 as usize), LPARAM(0));
-                    let rc = r(st.dpi, 36, 66, 428, 46);
-                    let _ = InvalidateRect(hwnd, Some(&rc), false);
-                }
-            });
+            if let Some(st) = state_mut() {
+                st.status = text.clone();
+                st.progress = wp.0 as i32;
+                let w = wide(&text);
+                let idx = SendMessageW(st.details_list, LB_ADDSTRING, WPARAM(0), LPARAM(w.as_ptr() as isize));
+                let _ = SendMessageW(st.details_list, LB_SETTOPINDEX, WPARAM(idx.0 as usize), LPARAM(0));
+                let rc = r(st.dpi, 36, 66, 428, 46);
+                let _ = InvalidateRect(hwnd, Some(&rc), false);
+            }
             LRESULT(0)
         }
         WM_INSTALL_DONE => {
             let err = *Box::from_raw(lp.0 as *mut String);
             let ok = wp.0 != 0;
-            ST.with(|cell| {
-                if let Some(st) = cell.borrow_mut().as_mut() {
-                    st.installing = false;
-                    if ok {
-                        st.installed = true;
-                        if st.update_mode {
-                            SetTimer(hwnd, ID_UPDATE_TIMER, 800, None);
-                        } else {
-                            show_page(st, Page::Finish);
-                        }
+            if let Some(st) = state_mut() {
+                st.installing = false;
+                if ok {
+                    st.installed = true;
+                    if st.update_mode {
+                        SetTimer(hwnd, ID_UPDATE_TIMER, 800, None);
                     } else {
-                        st.failed = true;
-                        st.status = "Installation failed".to_string();
-                        let w = wide(&err);
-                        let _ = SendMessageW(st.details_list, LB_ADDSTRING, WPARAM(0), LPARAM(w.as_ptr() as isize));
-                        let _ = EnableWindow(st.cancel_button, true);
-                        let cl = wide("&Close");
-                        let _ = SetWindowTextW(st.cancel_button, PCWSTR(cl.as_ptr()));
-                        let _ = InvalidateRect(hwnd, None, false);
-                        msgbox(hwnd, &err, TITLE, MB_OK.0 | MB_ICONERROR.0);
+                        show_page(st, Page::Finish);
                     }
+                } else {
+                    st.failed = true;
+                    st.status = "Installation failed".to_string();
+                    let w = wide(&err);
+                    let _ = SendMessageW(st.details_list, LB_ADDSTRING, WPARAM(0), LPARAM(w.as_ptr() as isize));
+                    let _ = EnableWindow(st.cancel_button, true);
+                    let cl = wide("&Close");
+                    let _ = SetWindowTextW(st.cancel_button, PCWSTR(cl.as_ptr()));
+                    let _ = InvalidateRect(hwnd, None, false);
+                    msgbox(hwnd, &err, TITLE, MB_OK.0 | MB_ICONERROR.0);
                 }
-            });
+            }
             LRESULT(0)
         }
         WM_TIMER => {
             if wp.0 == ID_UPDATE_TIMER {
                 let _ = KillTimer(hwnd, ID_UPDATE_TIMER);
-                let dir = ST.with(|cell| cell.borrow().as_ref().map(|s| s.install_dir.clone()).unwrap_or_default());
+                let dir = state_ref().map(|s| s.install_dir.clone()).unwrap_or_default();
                 let _ = DestroyWindow(hwnd);
                 launch_com(&dir);
                 return LRESULT(0);
@@ -1663,11 +1647,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             LRESULT(0)
         }
         WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
-            ST.with(|cell| {
-                if let Some(st) = cell.borrow_mut().as_mut() {
-                    apply_theme(st);
-                }
-            });
+            if let Some(st) = state_mut() {
+                apply_theme(st);
+            }
             LRESULT(0)
         }
         WM_CLOSE => {
@@ -1722,13 +1704,7 @@ fn create_fonts(dpi: i32) -> (HFONT, HFONT, HFONT) {
 }
 
 fn run_uninstaller(dir: &str) -> i32 {
-    if msgbox(
-        HWND::default(),
-        "Are you sure you want to completely remove com and all of its components?",
-        "com Uninstall",
-        MB_YESNO.0 | MB_ICONQUESTION.0,
-    ) != IDYES.0
-    {
+    if msgbox(HWND::default(), "Are you sure you want to completely remove com and all of its components?", "com Uninstall", MB_YESNO.0 | MB_ICONQUESTION.0) != IDYES.0 {
         return 1;
     }
     if !close_com(HWND::default(), false, 0) {
@@ -1780,20 +1756,7 @@ fn start_uninstall() -> i32 {
     };
     let mut pi = PROCESS_INFORMATION::default();
     unsafe {
-        if CreateProcessW(
-            PCWSTR(exe_w.as_ptr()),
-            PWSTR(cmd_w.as_mut_ptr()),
-            None,
-            None,
-            false,
-            Default::default(),
-            None,
-            None,
-            &si,
-            &mut pi,
-        )
-        .is_ok()
-        {
+        if CreateProcessW(PCWSTR(exe_w.as_ptr()), PWSTR(cmd_w.as_mut_ptr()), None, None, false, Default::default(), None, None, &si, &mut pi).is_ok() {
             let _ = CloseHandle(pi.hThread);
             let _ = CloseHandle(pi.hProcess);
             return 0;
@@ -1823,57 +1786,53 @@ fn run_installer(update_mode: bool, update_pid: u32) -> i32 {
             .map(|h| HICON(h.0))
             .unwrap_or_default()
     };
-    let header_icon = unsafe {
-        LoadImageW(hinst, PCWSTR(IDI_COM as *const u16), IMAGE_ICON, s(dpi, 49), s(dpi, 49), LR_DEFAULTCOLOR)
-            .map(|h| HICON(h.0))
-            .unwrap_or_default()
-    };
+    let header_size = s(dpi, 49);
+    let header_bgra = image_scale::decode_png_bgra_sized(LOGO_BG_PNG, header_size as u32, header_size as u32);
     let watermark = make_watermark(s(dpi, K_WATERMARK), s(dpi, K_BAND));
 
-    ST.with(|cell| {
-        let mut st = State {
-            hwnd: HWND::default(),
-            dpi,
-            page: Page::Welcome,
-            theme: Theme::default(),
-            body_font,
-            bold_font,
-            title_font,
-            header_icon,
-            watermark,
-            license_edit: HWND::default(),
-            accept_check: HWND::default(),
-            retry_button: HWND::default(),
-            path_edit: HWND::default(),
-            browse_button: HWND::default(),
-            start_menu_check: HWND::default(),
-            desktop_check: HWND::default(),
-            details_list: HWND::default(),
-            launch_check: HWND::default(),
-            back_button: HWND::default(),
-            next_button: HWND::default(),
-            cancel_button: HWND::default(),
-            install_dir: default_dir(),
-            space_required: String::new(),
-            space_available: String::new(),
-            status: "Preparing...".to_string(),
-            progress: 0,
-            start_menu: true,
-            desktop: true,
-            update_mode,
-            update_pid,
-            installing: false,
-            installed: false,
-            failed: false,
-            keyboard_cues: false,
-            license_loading: false,
-            license_ready: false,
-            license_text: String::new(),
-            allow_dark_fn,
-        };
-        apply_theme(&mut st);
-        *cell.borrow_mut() = Some(st);
+    let mut st = Box::new(State {
+        hwnd: HWND::default(),
+        dpi,
+        page: Page::Welcome,
+        theme: Theme::default(),
+        body_font,
+        bold_font,
+        title_font,
+        header_size,
+        header_bgra,
+        watermark,
+        license_edit: HWND::default(),
+        accept_check: HWND::default(),
+        retry_button: HWND::default(),
+        path_edit: HWND::default(),
+        browse_button: HWND::default(),
+        start_menu_check: HWND::default(),
+        desktop_check: HWND::default(),
+        details_list: HWND::default(),
+        launch_check: HWND::default(),
+        back_button: HWND::default(),
+        next_button: HWND::default(),
+        cancel_button: HWND::default(),
+        install_dir: default_dir(),
+        space_required: String::new(),
+        space_available: String::new(),
+        status: "Preparing...".to_string(),
+        progress: 0,
+        start_menu: true,
+        desktop: true,
+        update_mode,
+        update_pid,
+        installing: false,
+        installed: false,
+        failed: false,
+        keyboard_cues: false,
+        license_loading: false,
+        license_ready: false,
+        license_text: String::new(),
+        allow_dark_fn,
     });
+    apply_theme(&mut st);
+    STATE_PTR.store(Box::into_raw(st), Ordering::Relaxed);
 
     let chk_cls = wide(CHECK_CLASS);
     let win_cls = wide(WINDOW_CLASS);
@@ -1931,23 +1890,19 @@ fn run_installer(update_mode: bool, update_pid: u32) -> i32 {
                     || msg.wParam.0 == VK_UP.0 as usize
                     || msg.wParam.0 == VK_DOWN.0 as usize)
             {
-                ST.with(|cell| {
-                    if let Some(st) = cell.borrow_mut().as_mut() {
-                        st.keyboard_cues = true;
-                    }
-                });
+                if let Some(st) = state_mut() {
+                    st.keyboard_cues = true;
+                }
             }
-            let scroll_lic = ST.with(|cell| {
-                cell.borrow().as_ref().and_then(|st| {
-                    if msg.message == WM_KEYDOWN && st.page == Page::License && GetFocus() != st.license_edit {
-                        if msg.wParam.0 == VK_NEXT.0 as usize {
-                            return Some((st.license_edit, SB_PAGEDOWN));
-                        } else if msg.wParam.0 == VK_PRIOR.0 as usize {
-                            return Some((st.license_edit, SB_PAGEUP));
-                        }
+            let scroll_lic = state_ref().and_then(|st| {
+                if msg.message == WM_KEYDOWN && st.page == Page::License && GetFocus() != st.license_edit {
+                    if msg.wParam.0 == VK_NEXT.0 as usize {
+                        return Some((st.license_edit, SB_PAGEDOWN));
+                    } else if msg.wParam.0 == VK_PRIOR.0 as usize {
+                        return Some((st.license_edit, SB_PAGEUP));
                     }
-                    None
-                })
+                }
+                None
             });
             if let Some((le, dir)) = scroll_lic {
                 let _ = SendMessageW(le, EM_SCROLL, WPARAM(dir.0 as usize), LPARAM(0));
@@ -1958,21 +1913,18 @@ fn run_installer(update_mode: bool, update_pid: u32) -> i32 {
                 DispatchMessageW(&msg);
             }
         }
-    }
 
-    ST.with(|cell| {
-        if let Some(st) = cell.borrow_mut().take() {
-            unsafe {
-                let _ = DeleteObject(st.watermark);
-                let _ = DeleteObject(st.body_font);
-                let _ = DeleteObject(st.bold_font);
-                let _ = DeleteObject(st.title_font);
-            }
-            if st.installed { 0 } else { 1 }
-        } else {
-            1
+        let ptr = STATE_PTR.swap(ptr::null_mut(), Ordering::Relaxed);
+        if !ptr.is_null() {
+            let st = Box::from_raw(ptr);
+            let _ = DeleteObject(st.watermark);
+            let _ = DeleteObject(st.body_font);
+            let _ = DeleteObject(st.bold_font);
+            let _ = DeleteObject(st.title_font);
+            return if st.installed { 0 } else { 1 };
         }
-    })
+    }
+    1
 }
 
 fn main() {

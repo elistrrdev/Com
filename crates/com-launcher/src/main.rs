@@ -1,42 +1,65 @@
 #![windows_subsystem = "windows"]
 
+mod config;
+mod icons;
+mod sysinfo;
 mod tray;
 mod ui;
 mod win;
 
-use std::cell::RefCell;
+use std::fs;
+use std::ptr;
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 use com_shared::{paths, version};
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
-use windows::Win32::Graphics::Gdi::InvalidateRect;
-use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::CreateMutexW;
-use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, ReleaseCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_CONTROL,
+use windows::Win32::Foundation::{
+    GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, RECT, WPARAM,
 };
+use windows::Win32::Graphics::Dwm::{
+    DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_ROUND,
+};
+use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT};
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::DataExchange::{
+    CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::HiDpi::{
+    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_BACK,
+    VK_CONTROL, VK_ESCAPE, VK_RETURN,
+};
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW, GetClientRect,
-    GetMessageW, LoadCursorW, LoadImageW, PostQuitMessage, RegisterClassExW, SendMessageW,
-    SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage, CREATESTRUCTW, CS_HREDRAW,
-    CS_VREDRAW, CW_USEDEFAULT, HICON, HTCLIENT, HTCAPTION, IDC_ARROW, IMAGE_ICON, LR_DEFAULTCOLOR,
-    MSG, SWP_NOZORDER, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, WM_CLOSE, WM_COMMAND,
-    WM_CREATE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN,
-    WM_MOUSEMOVE, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_PAINT, WM_RBUTTONUP,
-    WM_LBUTTONDBLCLK, WM_SETTINGCHANGE, WM_SIZE, WNDCLASSEXW, WS_CLIPCHILDREN, WS_MINIMIZEBOX,
-    WS_POPUP, WS_SYSMENU,
+    GetMessageW, GetSystemMetrics, KillTimer, LoadCursorW, PostQuitMessage, RegisterClassExW,
+    SendMessageW, SetForegroundWindow, SetTimer, SetWindowPos, SetWindowTextW, ShowWindow,
+    TranslateMessage, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, HTCLIENT, HTCAPTION, IDC_ARROW, MSG,
+    SM_CXICON, SM_CXSCREEN, SM_CXSMICON, SM_CYSCREEN, SWP_NOZORDER, SW_HIDE, SW_MINIMIZE,
+    SW_RESTORE, SW_SHOW, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_DESTROY, WM_DPICHANGED,
+    WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_PAINT, WM_RBUTTONUP, WM_SETTINGCHANGE,
+    WM_SIZE, WM_TIMER, WNDCLASSEXW, WS_CLIPCHILDREN, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
 };
 
-const WM_MOUSELEAVE: u32 = 0x02A3;
-
+use config::{load_servers, save_servers, ServerEntry, Settings};
+use icons::create_hicon_from_png;
+use sysinfo::SysInfo;
 use tray::{Tray, CMD_ABOUT, CMD_HOME, CMD_QUIT, CMD_SERVERS, CMD_SETTINGS, CMD_SHOW, WM_TRAY_ICON};
-use ui::{Hit, Renderer, Tab, UiState, BASE_HEIGHT, BASE_WIDTH};
+use ui::{Hit, Renderer, SettingsSub, Tab, TextField, UiState, BASE_HEIGHT, BASE_WIDTH, RES_PRESETS};
 use win::{scale_i32, wide, window_dpi};
 
+const LOGO_BG_PNG: &[u8] = include_bytes!("../../../assets/logo-bg.png");
 const WINDOW_CLASS: &str = "comClientWindow";
+const WM_MOUSELEAVE: u32 = 0x02A3;
+const TIMER_TOAST: usize = 1;
+const CF_UNICODETEXT_ID: u32 = 13;
 
 struct App {
     dpi: u32,
@@ -46,8 +69,121 @@ struct App {
     tracking_mouse: bool,
 }
 
-thread_local! {
-    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+static APP_PTR: AtomicPtr<App> = AtomicPtr::new(ptr::null_mut());
+
+unsafe fn app_mut() -> Option<&'static mut App> {
+    let p = APP_PTR.load(Ordering::Relaxed);
+    if p.is_null() { None } else { Some(&mut *p) }
+}
+
+fn open_target(target: &str) {
+    let op = wide("open");
+    let t = wide(target);
+    unsafe {
+        ShellExecuteW(HWND::default(), PCWSTR(op.as_ptr()), PCWSTR(t.as_ptr()), None, None, SW_SHOW);
+    }
+}
+
+fn copy_clipboard(hwnd: HWND, text: &str) {
+    let w = wide(text);
+    let byte_len = w.len() * 2;
+    unsafe {
+        if OpenClipboard(hwnd).is_err() {
+            return;
+        }
+        let _ = EmptyClipboard();
+        if let Ok(mem) = GlobalAlloc(GMEM_MOVEABLE, byte_len) {
+            let p = GlobalLock(mem) as *mut u16;
+            if !p.is_null() {
+                ptr::copy_nonoverlapping(w.as_ptr(), p, w.len());
+                let _ = GlobalUnlock(mem);
+                let _ = SetClipboardData(CF_UNICODETEXT_ID, windows::Win32::Foundation::HANDLE(mem.0));
+            }
+        }
+        let _ = CloseClipboard();
+    }
+}
+
+fn read_clipboard(hwnd: HWND) -> String {
+    unsafe {
+        if OpenClipboard(hwnd).is_err() {
+            return String::new();
+        }
+        let mut out = String::new();
+        if let Ok(h) = GetClipboardData(CF_UNICODETEXT_ID) {
+            let mem = windows::Win32::Foundation::HGLOBAL(h.0);
+            let p = GlobalLock(mem) as *const u16;
+            if !p.is_null() {
+                let mut len = 0usize;
+                while *p.add(len) != 0 && len < 1024 {
+                    len += 1;
+                }
+                out = String::from_utf16_lossy(std::slice::from_raw_parts(p, len));
+                let _ = GlobalUnlock(mem);
+            }
+        }
+        let _ = CloseClipboard();
+        out
+    }
+}
+
+fn field_mut<'a>(app: &'a mut App, field: TextField) -> Option<&'a mut String> {
+    match field {
+        TextField::ServerAddr => Some(&mut app.state.server_input),
+        TextField::JvmArgs => Some(&mut app.state.settings.jvm_args),
+        TextField::PreLaunch => Some(&mut app.state.settings.pre_launch_cmd),
+        TextField::Wrapper => Some(&mut app.state.settings.wrapper_cmd),
+        TextField::PostExit => Some(&mut app.state.settings.post_exit_cmd),
+        _ => None,
+    }
+}
+
+fn apply_numeric_char(app: &mut App, field: TextField, ch: char, is_back: bool) {
+    let cur = match field {
+        TextField::RamMb => app.state.settings.ram_mb.to_string(),
+        TextField::ResW => app.state.settings.res_width.to_string(),
+        TextField::ResH => app.state.settings.res_height.to_string(),
+        _ => return,
+    };
+    let mut s = cur;
+    if is_back {
+        s.pop();
+    } else if ch.is_ascii_digit() && s.len() < 5 {
+        s.push(ch);
+    } else {
+        return;
+    }
+    let val = s.parse::<u32>().unwrap_or(0);
+    match field {
+        TextField::RamMb => app.state.settings.ram_mb = val.min(app.state.max_ram_mb()),
+        TextField::ResW => app.state.settings.res_width = val.min(7680),
+        TextField::ResH => app.state.settings.res_height = val.min(4320),
+        _ => {}
+    }
+    app.state.settings.save();
+}
+
+fn update_ram_from_x(app: &mut App, x_dip: f32, w_dip: f32) {
+    let sr = app.renderer.slider_rect(w_dip, app.state.scroll_settings);
+    let frac = ((x_dip - sr.left) / (sr.right - sr.left).max(1.0)).clamp(0.0, 1.0);
+    let max_ram = app.state.max_ram_mb() as f32;
+    let raw = 512.0 + frac * (max_ram - 512.0);
+    let snapped = ((raw / 256.0).round() * 256.0).clamp(512.0, max_ram) as u32;
+    app.state.settings.ram_mb = snapped;
+    app.state.settings.save();
+}
+
+fn add_server_from_input(app: &mut App) {
+    let addr = app.state.server_input.trim().to_string();
+    if addr.is_empty() {
+        app.state.push_toast("Enter a server address", "Example: play.example.net");
+        return;
+    }
+    let name = addr.split(':').next().unwrap_or(&addr).to_string();
+    app.state.servers.push(ServerEntry { name, address: addr, online: None });
+    save_servers(&app.state.servers);
+    app.state.server_input.clear();
+    app.state.push_toast("Server added", "Saved to config\\servers.json");
 }
 
 fn show_main(hwnd: HWND) {
@@ -59,11 +195,13 @@ fn show_main(hwnd: HWND) {
 }
 
 fn set_tab(hwnd: HWND, tab: Tab) {
-    APP.with(|cell| {
-        if let Some(app) = cell.borrow_mut().as_mut() {
-            app.state.active_tab = tab;
-        }
-    });
+    if let Some(app) = unsafe { app_mut() } {
+        app.state.active_tab = tab;
+        app.state.accounts_open = false;
+        app.state.presets_open = false;
+        app.state.focused_field = TextField::None;
+        app.state.scroll_settings = 0.0;
+    }
     show_main(hwnd);
     unsafe { let _ = InvalidateRect(hwnd, None, false); }
 }
@@ -80,23 +218,248 @@ fn dispatch_tray_cmd(hwnd: HWND, cmd: usize) {
     }
 }
 
-unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    let taskbar_msg = APP.with(|cell| {
-        cell.borrow()
-            .as_ref()
-            .and_then(|a| a.tray.as_ref())
-            .map(|t| t.taskbar_created_msg())
-            .unwrap_or(0)
-    });
-    if taskbar_msg != 0 && msg == taskbar_msg {
-        APP.with(|cell| {
-            if let Some(app) = cell.borrow_mut().as_mut() {
-                if let Some(tray) = app.tray.as_mut() {
-                    tray.restore();
-                }
+fn handle_click(hwnd: HWND, hit: Hit, x_dip: f32, w_dip: f32) {
+    let Some(app) = (unsafe { app_mut() }) else {
+        return;
+    };
+    app.state.focused_field = TextField::None;
+
+    if hit != Hit::SetPresetsBtn {
+        app.state.presets_open = false;
+    }
+
+    match hit {
+        Hit::DragBar => unsafe {
+            let _ = ReleaseCapture();
+            let _ = SendMessageW(hwnd, WM_NCLBUTTONDOWN, WPARAM(HTCAPTION as usize), LPARAM(0));
+            return;
+        },
+        Hit::Minimize => unsafe { let _ = ShowWindow(hwnd, SW_MINIMIZE); return; },
+        Hit::Close => unsafe { let _ = ShowWindow(hwnd, SW_HIDE); return; },
+        Hit::Accounts => {
+            app.state.accounts_open = !app.state.accounts_open;
+        }
+        Hit::AccountsAddMs => {
+            app.state.accounts_open = false;
+            app.state.ms_modal_open = true;
+        }
+        Hit::ModalClose => {
+            app.state.accounts_open = false;
+            app.state.ms_modal_open = false;
+        }
+        Hit::ModalCopyCode => {
+            copy_clipboard(hwnd, "PHASE-3");
+            app.state.push_toast("Code copied", "Live OAuth2 arrives in Phase 3");
+        }
+        Hit::ModalOpenLink => {
+            open_target("https://www.microsoft.com/link");
+        }
+        Hit::TabHome => set_tab(hwnd, Tab::Home),
+        Hit::TabServers => set_tab(hwnd, Tab::Servers),
+        Hit::TabSettings => set_tab(hwnd, Tab::Settings),
+        Hit::TabAbout => set_tab(hwnd, Tab::About),
+        Hit::GearShortcut => {
+            app.state.active_tab = Tab::Settings;
+            app.state.settings_sub = SettingsSub::Game;
+            app.state.scroll_settings = 0.0;
+        }
+        Hit::HeroMain => {
+            app.state.push_toast("Sign in required", "Microsoft login arrives in Phase 3");
+        }
+        Hit::HeroChevron => {
+            app.state.toggle_version();
+        }
+        Hit::SrvInput => {
+            app.state.focused_field = TextField::ServerAddr;
+        }
+        Hit::SrvAdd => {
+            add_server_from_input(app);
+        }
+        Hit::SrvSync => {
+            app.state.push_toast("Sync queued", "In-game servers.dat sync arrives in Phase 3");
+        }
+        Hit::SrvRefresh => {
+            app.state.push_toast("Ping queued", "Live server status ping arrives in Phase 3");
+        }
+        Hit::SrvPlay(i) => {
+            if let Some(s) = app.state.servers.get(i) {
+                let addr = s.address.clone();
+                app.state.push_toast("Sign in to join", addr);
             }
-        });
-        return LRESULT(0);
+        }
+        Hit::SrvDelete(i) => {
+            if i < app.state.servers.len() {
+                app.state.servers.remove(i);
+                save_servers(&app.state.servers);
+                app.state.push_toast("Server removed", "Updated config\\servers.json");
+            }
+        }
+        Hit::SetAdvanced => {
+            app.state.settings.show_advanced = !app.state.settings.show_advanced;
+            app.state.scroll_settings = app.state.scroll_settings.min(app.state.max_scroll_settings());
+            app.state.settings.save();
+        }
+        Hit::SetSubGame => {
+            app.state.settings_sub = SettingsSub::Game;
+            app.state.scroll_settings = 0.0;
+        }
+        Hit::SetSubLauncher => {
+            app.state.settings_sub = SettingsSub::Launcher;
+            app.state.scroll_settings = 0.0;
+        }
+        Hit::SetSubReset => {
+            app.state.settings_sub = SettingsSub::Reset;
+            app.state.scroll_settings = 0.0;
+            app.state.confirm_reset_all = false;
+            app.state.confirm_reset_game = false;
+            app.state.confirm_reset_launcher = false;
+        }
+        Hit::SetPrealloc => {
+            app.state.settings.preallocate = !app.state.settings.preallocate;
+            app.state.settings.save();
+        }
+        Hit::SetRamSlider => {
+            app.state.ram_dragging = true;
+            unsafe { SetCapture(hwnd) };
+            update_ram_from_x(app, x_dip, w_dip);
+        }
+        Hit::SetRamBox => { app.state.focused_field = TextField::RamMb; }
+        Hit::SetFullscreen => {
+            app.state.settings.fullscreen = !app.state.settings.fullscreen;
+            app.state.settings.save();
+        }
+        Hit::SetResW => { app.state.focused_field = TextField::ResW; }
+        Hit::SetResH => { app.state.focused_field = TextField::ResH; }
+        Hit::SetPresetsBtn => { app.state.presets_open = !app.state.presets_open; }
+        Hit::SetPresetItem(i) => {
+            if let Some(&(rw, rh, _)) = RES_PRESETS.get(i) {
+                app.state.settings.res_width = rw;
+                app.state.settings.res_height = rh;
+                app.state.settings.save();
+            }
+            app.state.presets_open = false;
+        }
+        Hit::SetIntelFlag => {
+            app.state.settings.intel_perf_flag = !app.state.settings.intel_perf_flag;
+            app.state.settings.save();
+        }
+        Hit::SetJvmInput => { app.state.focused_field = TextField::JvmArgs; }
+        Hit::SetGameErr => {
+            app.state.settings.on_game_error = (app.state.settings.on_game_error + 1) % 2;
+            app.state.settings.save();
+        }
+        Hit::SetGameCrash => {
+            app.state.settings.on_game_crash = (app.state.settings.on_game_crash + 1) % 3;
+            app.state.settings.save();
+        }
+        Hit::SetCmdPre => { app.state.focused_field = TextField::PreLaunch; }
+        Hit::SetCmdWrap => { app.state.focused_field = TextField::Wrapper; }
+        Hit::SetCmdPost => { app.state.focused_field = TextField::PostExit; }
+        Hit::SetOnLaunch(v) => { app.state.settings.on_game_launch = v; app.state.settings.save(); }
+        Hit::SetOnClose(v) => { app.state.settings.on_game_close = v; app.state.settings.save(); }
+        Hit::SetDiscord(v) => { app.state.settings.discord_rpc = v; app.state.settings.save(); }
+        Hit::SetStartup(v) => { app.state.settings.on_system_startup = v; app.state.settings.save(); }
+        Hit::SetDeepBehavior(v) => { app.state.settings.deep_link_behavior = v; app.state.settings.save(); }
+        Hit::SetDeepVersion(v) => { app.state.settings.deep_link_version = v; app.state.settings.save(); }
+        Hit::SetGameDirOpen => { let _ = fs::create_dir_all(&app.state.settings.game_dir); open_target(&app.state.settings.game_dir); }
+        Hit::SetGameDirReset => { app.state.settings.game_dir = paths::game_dir().display().to_string(); app.state.settings.save(); }
+        Hit::SetDownloadsDirOpen => { let _ = fs::create_dir_all(&app.state.settings.downloads_dir); open_target(&app.state.settings.downloads_dir); }
+        Hit::SetDownloadsDirReset => { app.state.settings.downloads_dir = paths::downloads_dir().display().to_string(); app.state.settings.save(); }
+        Hit::SetJreDirOpen => { let _ = fs::create_dir_all(&app.state.settings.jre_dir); open_target(&app.state.settings.jre_dir); }
+        Hit::SetJreDirReset => { app.state.settings.jre_dir = paths::jre_dir().display().to_string(); app.state.settings.save(); }
+        Hit::ResetCfg => { app.state.settings.reset_game(); app.state.push_toast("Config reset", "Game settings restored to default"); }
+        Hit::ResetGameCfg => {
+            let _ = fs::remove_file(paths::game_dir().join("options.txt"));
+            app.state.push_toast("Game settings reset", "options.txt cleared");
+        }
+        Hit::ResetAssets => {
+            let _ = fs::remove_dir_all(paths::assets_dir());
+            let _ = paths::ensure_data_layout();
+            app.state.push_toast("Assets cleared", "Will re-download on launch");
+        }
+        Hit::ResetDownloads => {
+            let _ = fs::remove_dir_all(paths::downloads_dir());
+            let _ = paths::ensure_data_layout();
+            app.state.push_toast("Downloads cleared", "Temp download cache removed");
+        }
+        Hit::ResetJre => {
+            let _ = fs::remove_dir_all(paths::jre_dir());
+            let _ = paths::ensure_data_layout();
+            app.state.push_toast("JRE cleared", "Java 8 will re-download on launch");
+        }
+        Hit::ResetLauncherCfg => {
+            app.state.settings.reset_launcher();
+            app.state.push_toast("Launcher reset", "Launcher settings restored");
+        }
+        Hit::ResetAll => {
+            if !app.state.confirm_reset_all {
+                app.state.confirm_reset_all = true;
+            } else {
+                app.state.confirm_reset_all = false;
+                let _ = fs::remove_dir_all(paths::data_root());
+                let _ = paths::ensure_data_layout();
+                app.state.settings = Settings::default();
+                app.state.settings.save();
+                app.state.servers.clear();
+                app.state.push_toast("All data reset", "%APPDATA%\\com-client recreated");
+            }
+        }
+        Hit::ResetGameDir => {
+            if !app.state.confirm_reset_game {
+                app.state.confirm_reset_game = true;
+            } else {
+                app.state.confirm_reset_game = false;
+                let _ = fs::remove_dir_all(paths::game_dir());
+                let _ = paths::ensure_data_layout();
+                app.state.push_toast("Game directory reset", "Cleared %APPDATA%\\com-client\\game");
+            }
+        }
+        Hit::ResetLauncherFull => {
+            if !app.state.confirm_reset_launcher {
+                app.state.confirm_reset_launcher = true;
+            } else {
+                app.state.confirm_reset_launcher = false;
+                app.state.settings = Settings::default();
+                app.state.settings.save();
+                app.state.push_toast("Launcher reset", "Settings restored to default");
+            }
+        }
+        Hit::AboutSupport | Hit::AboutDocs | Hit::AboutFaq | Hit::AboutGithub => {
+            open_target(version::REPO_URL);
+        }
+        Hit::AboutDiscord => {
+            app.state.push_toast("Discord link pending", "Add invite URL in version.rs");
+        }
+        Hit::AboutLogsDir => {
+            let d = paths::logs_dir();
+            let _ = fs::create_dir_all(&d);
+            open_target(&d.display().to_string());
+        }
+        Hit::AboutLogsLatest => {
+            let p = paths::logs_dir().join("latest.log");
+            if p.exists() {
+                open_target(&p.display().to_string());
+            } else {
+                app.state.push_toast("No logs yet", "Launch Minecraft to generate latest.log");
+            }
+        }
+        Hit::ToastClose => {
+            app.state.toast = None;
+        }
+        Hit::None => {}
+    }
+
+    unsafe { let _ = InvalidateRect(hwnd, None, false); }
+}
+
+unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if let Some(app) = app_mut() {
+        if let Some(tray) = app.tray.as_mut() {
+            if tray.taskbar_created_msg() != 0 && msg == tray.taskbar_created_msg() {
+                tray.restore();
+                return LRESULT(0);
+            }
+        }
     }
 
     match msg {
@@ -115,45 +478,54 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 &dark as *const _ as *const _,
                 std::mem::size_of_val(&dark) as u32,
             );
-            let _ = &*(lp.0 as *const CREATESTRUCTW);
+            let _ = SetTimer(hwnd, TIMER_TOAST, 1000, None);
+            LRESULT(0)
+        }
+        WM_TIMER => {
+            if wp.0 == TIMER_TOAST {
+                if let Some(app) = app_mut() {
+                    if let Some(t) = app.state.toast.as_mut() {
+                        if t.ticks_left <= 1 {
+                            app.state.toast = None;
+                            let _ = InvalidateRect(hwnd, None, false);
+                        } else {
+                            t.ticks_left -= 1;
+                        }
+                    }
+                }
+            }
             LRESULT(0)
         }
         WM_ERASEBKGND => LRESULT(1),
         WM_PAINT => {
-            let mut ps = windows::Win32::Graphics::Gdi::PAINTSTRUCT::default();
-            let _ = windows::Win32::Graphics::Gdi::BeginPaint(hwnd, &mut ps);
-            APP.with(|cell| {
-                if let Some(app) = cell.borrow_mut().as_mut() {
-                    app.renderer.draw(hwnd, app.dpi, &app.state);
-                }
-            });
-            let _ = windows::Win32::Graphics::Gdi::EndPaint(hwnd, &ps);
+            let mut ps = PAINTSTRUCT::default();
+            let _ = BeginPaint(hwnd, &mut ps);
+            if let Some(app) = app_mut() {
+                app.renderer.draw(hwnd, app.dpi, &app.state);
+            }
+            let _ = EndPaint(hwnd, &ps);
             LRESULT(0)
         }
         WM_SIZE => {
             let w = (lp.0 & 0xffff) as u32;
             let h = ((lp.0 >> 16) & 0xffff) as u32;
-            APP.with(|cell| {
-                if let Some(app) = cell.borrow().as_ref() {
-                    app.renderer.resize(w, h, app.dpi);
-                }
-            });
+            if let Some(app) = app_mut() {
+                app.renderer.resize(w, h, app.dpi);
+            }
             let _ = InvalidateRect(hwnd, None, false);
             LRESULT(0)
         }
         WM_DPICHANGED => {
             let new_dpi = (wp.0 & 0xffff) as u32;
             let suggested = &*(lp.0 as *const RECT);
-            APP.with(|cell| {
-                if let Some(app) = cell.borrow_mut().as_mut() {
-                    app.dpi = new_dpi.max(96);
-                    app.renderer.resize(
-                        (suggested.right - suggested.left).max(1) as u32,
-                        (suggested.bottom - suggested.top).max(1) as u32,
-                        app.dpi,
-                    );
-                }
-            });
+            if let Some(app) = app_mut() {
+                app.dpi = new_dpi.max(96);
+                app.renderer.resize(
+                    (suggested.right - suggested.left).max(1) as u32,
+                    (suggested.bottom - suggested.top).max(1) as u32,
+                    app.dpi,
+                );
+            }
             let _ = SetWindowPos(
                 hwnd,
                 HWND::default(),
@@ -172,46 +544,40 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             let y = ((lp.0 >> 16) & 0xffff) as i16 as f32;
             let mut rc = RECT::default();
             let _ = GetClientRect(hwnd, &mut rc);
-            let mut changed = false;
-            APP.with(|cell| {
-                if let Some(app) = cell.borrow_mut().as_mut() {
-                    if !app.tracking_mouse {
-                        let mut tme = TRACKMOUSEEVENT {
-                            cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
-                            dwFlags: TME_LEAVE,
-                            hwndTrack: hwnd,
-                            dwHoverTime: 0,
-                        };
-                        let _ = TrackMouseEvent(&mut tme);
-                        app.tracking_mouse = true;
-                    }
-                    let scale = app.dpi as f32 / 96.0;
-                    let w_dip = (rc.right - rc.left) as f32 / scale;
-                    let hit = app.renderer.hit_test(&app.state, x / scale, y / scale, w_dip);
+            if let Some(app) = app_mut() {
+                if !app.tracking_mouse {
+                    let mut tme = TRACKMOUSEEVENT {
+                        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: hwnd,
+                        dwHoverTime: 0,
+                    };
+                    let _ = TrackMouseEvent(&mut tme);
+                    app.tracking_mouse = true;
+                }
+                let scale = app.dpi as f32 / 96.0;
+                let w_dip = (rc.right - rc.left) as f32 / scale;
+                let h_dip = (rc.bottom - rc.top) as f32 / scale;
+                if app.state.ram_dragging {
+                    update_ram_from_x(app, x / scale, w_dip);
+                    let _ = InvalidateRect(hwnd, None, false);
+                } else {
+                    let hit = app.renderer.hit_test(&app.state, x / scale, y / scale, w_dip, h_dip);
                     if hit != app.state.hover {
                         app.state.hover = hit;
-                        changed = true;
+                        let _ = InvalidateRect(hwnd, None, false);
                     }
                 }
-            });
-            if changed {
-                let _ = InvalidateRect(hwnd, None, false);
             }
             LRESULT(0)
         }
         WM_MOUSELEAVE => {
-            let mut changed = false;
-            APP.with(|cell| {
-                if let Some(app) = cell.borrow_mut().as_mut() {
-                    app.tracking_mouse = false;
-                    if app.state.hover != Hit::None {
-                        app.state.hover = Hit::None;
-                        changed = true;
-                    }
+            if let Some(app) = app_mut() {
+                app.tracking_mouse = false;
+                if app.state.hover != Hit::None {
+                    app.state.hover = Hit::None;
+                    let _ = InvalidateRect(hwnd, None, false);
                 }
-            });
-            if changed {
-                let _ = InvalidateRect(hwnd, None, false);
             }
             LRESULT(0)
         }
@@ -220,37 +586,32 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             let y = ((lp.0 >> 16) & 0xffff) as i16 as f32;
             let mut rc = RECT::default();
             let _ = GetClientRect(hwnd, &mut rc);
-            let hit = APP.with(|cell| {
-                let borrow = cell.borrow();
-                let app = borrow.as_ref()?;
+            if let Some(app) = app_mut() {
                 let scale = app.dpi as f32 / 96.0;
                 let w_dip = (rc.right - rc.left) as f32 / scale;
-                Some(app.renderer.hit_test(&app.state, x / scale, y / scale, w_dip))
-            });
-            match hit.unwrap_or(Hit::None) {
-                Hit::DragBar => {
+                let h_dip = (rc.bottom - rc.top) as f32 / scale;
+                let hit = app.renderer.hit_test(&app.state, x / scale, y / scale, w_dip, h_dip);
+                handle_click(hwnd, hit, x / scale, w_dip);
+            }
+            LRESULT(0)
+        }
+        WM_LBUTTONUP => {
+            if let Some(app) = app_mut() {
+                if app.state.ram_dragging {
+                    app.state.ram_dragging = false;
                     let _ = ReleaseCapture();
-                    let _ = SendMessageW(hwnd, WM_NCLBUTTONDOWN, WPARAM(HTCAPTION as usize), LPARAM(0));
                 }
-                Hit::Minimize => {
-                    let _ = ShowWindow(hwnd, SW_MINIMIZE);
-                }
-                Hit::Close => {
-                    let _ = ShowWindow(hwnd, SW_HIDE);
-                }
-                Hit::TabHome => set_tab(hwnd, Tab::Home),
-                Hit::TabServers => set_tab(hwnd, Tab::Servers),
-                Hit::TabSettings | Hit::GearShortcut => set_tab(hwnd, Tab::Settings),
-                Hit::TabAbout => set_tab(hwnd, Tab::About),
-                Hit::HeroChevron => {
-                    APP.with(|cell| {
-                        if let Some(app) = cell.borrow_mut().as_mut() {
-                            app.state.mc_version = app.state.mc_version.toggle();
-                        }
-                    });
+            }
+            LRESULT(0)
+        }
+        WM_MOUSEWHEEL => {
+            let delta = ((wp.0 >> 16) as i16) as f32 / 120.0;
+            if let Some(app) = app_mut() {
+                if app.state.active_tab == Tab::Settings {
+                    let max_s = app.state.max_scroll_settings();
+                    app.state.scroll_settings = (app.state.scroll_settings - delta * 36.0).clamp(0.0, max_s);
                     let _ = InvalidateRect(hwnd, None, false);
                 }
-                _ => {}
             }
             LRESULT(0)
         }
@@ -260,18 +621,88 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 let _ = DestroyWindow(hwnd);
                 return LRESULT(0);
             }
+            if wp.0 == VK_ESCAPE.0 as usize {
+                if let Some(app) = app_mut() {
+                    app.state.accounts_open = false;
+                    app.state.ms_modal_open = false;
+                    app.state.presets_open = false;
+                    app.state.focused_field = TextField::None;
+                    let _ = InvalidateRect(hwnd, None, false);
+                }
+                return LRESULT(0);
+            }
+            if ctrl && wp.0 == b'V' as usize {
+                let pasted = read_clipboard(hwnd).replace(['\r', '\n'], "");
+                if !pasted.is_empty() {
+                    if let Some(app) = app_mut() {
+                        let f = app.state.focused_field;
+                        if let Some(buf) = field_mut(app, f) {
+                            buf.push_str(&pasted);
+                            app.state.settings.save();
+                            let _ = InvalidateRect(hwnd, None, false);
+                        }
+                    }
+                }
+                return LRESULT(0);
+            }
+            if wp.0 == VK_RETURN.0 as usize {
+                if let Some(app) = app_mut() {
+                    if app.state.focused_field == TextField::ServerAddr {
+                        add_server_from_input(app);
+                        let _ = InvalidateRect(hwnd, None, false);
+                    } else {
+                        app.state.focused_field = TextField::None;
+                        let _ = InvalidateRect(hwnd, None, false);
+                    }
+                }
+                return LRESULT(0);
+            }
+            if wp.0 == VK_BACK.0 as usize {
+                if let Some(app) = app_mut() {
+                    let f = app.state.focused_field;
+                    if matches!(f, TextField::RamMb | TextField::ResW | TextField::ResH) {
+                        apply_numeric_char(app, f, '\0', true);
+                        let _ = InvalidateRect(hwnd, None, false);
+                    } else if let Some(buf) = field_mut(app, f) {
+                        buf.pop();
+                        app.state.settings.save();
+                        let _ = InvalidateRect(hwnd, None, false);
+                    }
+                }
+                return LRESULT(0);
+            }
             DefWindowProcW(hwnd, msg, wp, lp)
+        }
+        WM_CHAR => {
+            if let Some(ch) = char::from_u32(wp.0 as u32) {
+                if !ch.is_control() {
+                    if let Some(app) = app_mut() {
+                        let f = app.state.focused_field;
+                        if matches!(f, TextField::RamMb | TextField::ResW | TextField::ResH) {
+                            apply_numeric_char(app, f, ch, false);
+                            let _ = InvalidateRect(hwnd, None, false);
+                        } else if let Some(buf) = field_mut(app, f) {
+                            if buf.len() < 160 {
+                                buf.push(ch);
+                                if f != TextField::ServerAddr {
+                                    app.state.settings.save();
+                                }
+                                let _ = InvalidateRect(hwnd, None, false);
+                            }
+                        }
+                    }
+                }
+            }
+            LRESULT(0)
         }
         WM_TRAY_ICON => {
             let ev = (lp.0 & 0xffff) as u32;
             if ev == WM_RBUTTONUP {
-                APP.with(|cell| {
-                    if let Some(app) = cell.borrow().as_ref() {
-                        if let Some(tray) = &app.tray {
-                            tray.show_menu();
-                        }
+                if let Some(app) = app_mut() {
+                    if let Some(tray) = &app.tray {
+                        tray.show_menu();
                     }
-                });
+                }
             } else if ev == WM_LBUTTONDBLCLK {
                 show_main(hwnd);
             }
@@ -290,9 +721,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             LRESULT(0)
         }
         WM_DESTROY => {
-            APP.with(|cell| {
-                cell.borrow_mut().take();
-            });
+            let _ = KillTimer(hwnd, TIMER_TOAST);
+            let p = APP_PTR.swap(ptr::null_mut(), Ordering::Relaxed);
+            if !p.is_null() {
+                drop(Box::from_raw(p));
+            }
             PostQuitMessage(0);
             LRESULT(0)
         }
@@ -310,8 +743,7 @@ fn main() {
     let _mutex = unsafe { CreateMutexW(None, false, PCWSTR(mutex_name.as_ptr())) };
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         let cls = wide(WINDOW_CLASS);
-        let existing = unsafe { FindWindowW(PCWSTR(cls.as_ptr()), PCWSTR::null()) };
-        if let Ok(hwnd) = existing {
+        if let Ok(hwnd) = unsafe { FindWindowW(PCWSTR(cls.as_ptr()), PCWSTR::null()) } {
             if !hwnd.0.is_null() {
                 show_main(hwnd);
             }
@@ -325,16 +757,10 @@ fn main() {
     let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
     let cls = wide(WINDOW_CLASS);
     let title = wide(version::APP_NAME);
-    let icon_big = unsafe {
-        LoadImageW(hinst, PCWSTR(1 as *const u16), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR)
-            .map(|h| HICON(h.0))
-            .unwrap_or_default()
-    };
-    let icon_small = unsafe {
-        LoadImageW(hinst, PCWSTR(1 as *const u16), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR)
-            .map(|h| HICON(h.0))
-            .unwrap_or_default()
-    };
+    let icon_big_sz = unsafe { GetSystemMetrics(SM_CXICON) }.max(32) as u32;
+    let icon_small_sz = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16) as u32;
+    let icon_big = create_hicon_from_png(LOGO_BG_PNG, icon_big_sz);
+    let icon_small = create_hicon_from_png(LOGO_BG_PNG, icon_small_sz);
 
     let wc = WNDCLASSEXW {
         cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
@@ -367,27 +793,30 @@ fn main() {
     }
     .expect("create window");
 
+    let _ = unsafe { SetWindowTextW(hwnd, PCWSTR(title.as_ptr())) };
     let dpi = window_dpi(hwnd);
     let w = scale_i32(BASE_WIDTH, dpi);
     let h = scale_i32(BASE_HEIGHT, dpi);
-    let screen_w = unsafe { windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CXSCREEN) };
-    let screen_h = unsafe { windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CYSCREEN) };
+    let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
     unsafe {
         let _ = SetWindowPos(hwnd, HWND::default(), (screen_w - w) / 2, (screen_h - h) / 2, w, h, SWP_NOZORDER);
     }
 
+    let settings = Settings::load();
+    let servers = load_servers();
+    let info = SysInfo::gather();
     let renderer = Renderer::new().expect("d2d renderer");
     let tray = Tray::new(hwnd);
 
-    APP.with(|cell| {
-        *cell.borrow_mut() = Some(App {
-            dpi,
-            state: UiState::default(),
-            renderer,
-            tray: Some(tray),
-            tracking_mouse: false,
-        });
+    let app = Box::new(App {
+        dpi,
+        state: UiState::new(settings, servers, info),
+        renderer,
+        tray: Some(tray),
+        tracking_mouse: false,
     });
+    APP_PTR.store(Box::into_raw(app), Ordering::Relaxed);
 
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOW);
