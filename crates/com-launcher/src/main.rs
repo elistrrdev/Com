@@ -79,6 +79,7 @@ pub enum AppEvent {
     MsDeviceCode { user_code: String, verification_uri: String, expires_in: u32 },
     MsSignedIn(Account),
     MsAuthError(String),
+    AvatarReady { uuid: String, bgra: Vec<u8> },
     ServerPing { index: usize, online: Option<u32> },
     GameState { running: bool, message: String },
     UpdateStarting(String),
@@ -288,6 +289,7 @@ fn drain_events(hwnd: HWND) {
                     app.state.ms_error.clear();
                 }
                 AppEvent::MsSignedIn(acc) => {
+                    let uuid = acc.uuid.clone();
                     if let Some(existing) = app.state.accounts.accounts.iter().position(|a| a.uuid == acc.uuid) {
                         app.state.accounts.accounts[existing] = acc;
                         app.state.accounts.selected = Some(existing);
@@ -296,9 +298,14 @@ fn drain_events(hwnd: HWND) {
                         app.state.accounts.selected = Some(app.state.accounts.accounts.len() - 1);
                     }
                     app.state.accounts.save();
+                    accounts::spawn_avatar_fetch(uuid, app.tx.clone());
                     app.state.ms_modal_open = false;
                     app.state.ms_loading = false;
                     app.state.push_toast("Successfully logged in!", "Ready to launch Com Client");
+                }
+                AppEvent::AvatarReady { uuid, bgra } => {
+                    app.renderer.set_avatar(&uuid, &bgra);
+                    app.state.avatars.insert(uuid, bgra);
                 }
                 AppEvent::MsAuthError(err) => {
                     app.state.ms_loading = false;
@@ -372,9 +379,15 @@ fn handle_click(hwnd: HWND, hit: Hit, x_dip: f32, w_dip: f32) {
         }
         Hit::AccountsRemove(i) => {
             if i < app.state.accounts.accounts.len() {
-                app.state.accounts.accounts.remove(i);
-                app.state.accounts.selected = if app.state.accounts.accounts.is_empty() { None } else { Some(0) };
-                app.state.accounts.save();
+                if matches!(app.state.remove_account_confirm, Some((idx, _)) if idx == i) {
+                    let removed = app.state.accounts.accounts.remove(i);
+                    app.state.avatars.remove(&removed.uuid);
+                    app.state.remove_account_confirm = None;
+                    app.state.accounts.selected = if app.state.accounts.accounts.is_empty() { None } else { Some(0) };
+                    app.state.accounts.save();
+                } else {
+                    app.state.remove_account_confirm = Some((i, 3));
+                }
             }
         }
         Hit::AccountsAddMs => {
@@ -395,6 +408,13 @@ fn handle_click(hwnd: HWND, hit: Hit, x_dip: f32, w_dip: f32) {
                 copy_clipboard(hwnd, &app.state.ms_code);
                 app.state.push_toast("Code copied", app.state.ms_code.clone());
             }
+        }
+        Hit::ModalRetry => {
+            app.state.ms_loading = true;
+            app.state.ms_error.clear();
+            app.state.ms_code.clear();
+            app.state.ms_expires_left = 900;
+            accounts::spawn_device_code_login(app.tx.clone());
         }
         Hit::ModalOpenLink => {
             open_target(&app.state.ms_uri);
@@ -630,6 +650,14 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     }
                     if app.state.ms_modal_open && app.state.ms_expires_left > 0 {
                         app.state.ms_expires_left -= 1;
+                        redraw = true;
+                    }
+                    if let Some((_, secs)) = app.state.remove_account_confirm.as_mut() {
+                        if *secs <= 1 {
+                            app.state.remove_account_confirm = None;
+                        } else {
+                            *secs -= 1;
+                        }
                         redraw = true;
                     }
                     if redraw {
@@ -961,6 +989,9 @@ fn main() {
 
     if !servers_list.is_empty() {
         servers::spawn_ping_all(servers_list.clone(), settings.selected_version.clone(), tx.clone());
+    }
+    for acc in &accounts_store.accounts {
+        accounts::spawn_avatar_fetch(acc.uuid.clone(), tx.clone());
     }
     updater::spawn_check(tx.clone());
 
