@@ -77,6 +77,15 @@ pub enum TextField {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub enum HeroState {
+    Idle,
+    Launching,
+    Running,
+    Error,
+    Crashed,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Hit {
     None,
     DragBar,
@@ -168,7 +177,8 @@ pub struct UiState {
     pub accounts: AccountsStore,
     pub sysinfo: SysInfo,
     pub status_text: String,
-    pub game_running: bool,
+    pub hero_state: HeroState,
+    pub hero_pressed: bool,
     pub server_input: String,
     pub focused_field: TextField,
     pub accounts_open: bool,
@@ -200,7 +210,8 @@ impl UiState {
             accounts,
             sysinfo,
             status_text: "Launch game to view details.".to_string(),
-            game_running: false,
+            hero_state: HeroState::Idle,
+            hero_pressed: false,
             server_input: String::new(),
             focused_field: TextField::None,
             accounts_open: false,
@@ -1053,24 +1064,48 @@ impl Renderer {
                 let hy = 98.0;
                 let hover_main = state.hover == Hit::HeroMain;
                 let hover_chev = state.hover == Hit::HeroChevron;
+                let pressed = state.hero_pressed && hover_main && matches!(state.hero_state, HeroState::Idle | HeroState::Error | HeroState::Crashed);
+
+                let (glow_hex, grad_top, grad_mid, grad_bot, rim_hex, shadow_hex, base_glow_a) = match state.hero_state {
+                    HeroState::Idle => {
+                        if pressed {
+                            (colors::PRIMARY, 0x6f93d4, 0x577ab8, 0x47679e, 0x8eaee6, 0x0f1d36, 0.03)
+                        } else if hover_main {
+                            (colors::PRIMARY, 0xaec3ee, 0x86abea, colors::PRIMARY, 0xd0e0fb, 0x16294a, 0.055)
+                        } else {
+                            (colors::PRIMARY, colors::HIGHLIGHT, colors::PRIMARY, 0x5d82c6, 0xbcd0f4, 0x16294a, 0.04)
+                        }
+                    }
+                    HeroState::Launching => {
+                        (colors::SECONDARY, 0x6f93d4, 0x4f72b0, 0x3e5c91, 0x9bb4e8, 0x0f1d36, 0.038)
+                    }
+                    HeroState::Running => {
+                        (0x2f9e5b, 0x5fd38d, 0x2f9e5b, 0x227443, 0x8ae0ac, 0x0f3b21, 0.045)
+                    }
+                    HeroState::Error | HeroState::Crashed => {
+                        if pressed {
+                            (0xc94954, 0xc94954, 0xa6323c, 0x7a222a, 0xd47d84, 0x360d11, 0.03)
+                        } else if hover_main {
+                            (0xc94954, 0xf29098, 0xd85762, 0xa8343e, 0xf7b9be, 0x451217, 0.058)
+                        } else {
+                            (0xc94954, 0xeb7c85, 0xc94954, 0x912b35, 0xf2a5ab, 0x451217, 0.045)
+                        }
+                    }
+                };
 
                 for step in (1..=10).rev() {
                     let f = step as f32 / 10.0;
                     let pad = f * 24.0;
                     let rad = 10.0 + pad * 0.7;
-                    let base_a = if hover_main { 0.055 } else { 0.04 };
-                    let alpha = base_a * (1.0 - f * 0.85);
+                    let alpha = base_glow_a * (1.0 - f * 0.85);
                     fill_rr(
                         rrect(hx - pad, hy - pad * 0.68, hw + pad * 2.0, hh + pad * 1.48, rad),
-                        colors::PRIMARY,
+                        glow_hex,
                         alpha,
                     );
                 }
 
                 let hero_rr = rrect(hx, hy, hw, hh, 10.0);
-                let grad_top = if hover_main { 0xaec3ee } else { colors::HIGHLIGHT };
-                let grad_mid = if hover_main { 0x86abea } else { colors::PRIMARY };
-                let grad_bot = if hover_main { colors::PRIMARY } else { 0x5d82c6 };
                 let stops = [
                     D2D1_GRADIENT_STOP { position: 0.0, color: color(grad_top, 1.0) },
                     D2D1_GRADIENT_STOP { position: 0.52, color: color(grad_mid, 1.0) },
@@ -1092,7 +1127,7 @@ impl Renderer {
                 }
 
                 unsafe { rt.PushAxisAlignedClip(&rect(hx + 1.0, hy + 1.0, hw - 2.0, hh - 2.0), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
-                if let Some(b) = brush(0xffffff, 0.07) {
+                if let Some(b) = brush(0xffffff, if pressed { 0.04 } else { 0.07 }) {
                     if let Ok(geo) = unsafe { self.d2d.CreatePathGeometry() } {
                         if let Ok(sink) = unsafe { geo.Open() } {
                             unsafe {
@@ -1114,16 +1149,16 @@ impl Renderer {
                         rt.DrawBitmap(bmp, Some(&dest), 0.14, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
                     }
                 }
-                if hover_chev {
+                if hover_chev && !matches!(state.hero_state, HeroState::Launching | HeroState::Running) {
                     fill_rr(rrect(hx + hw - 56.0, hy, 56.0, hh, 8.0), 0xffffff, 0.16);
                 }
-                if let Some(b) = brush(0xffffff, 0.42) {
+                if let Some(b) = brush(0xffffff, if pressed { 0.18 } else { 0.42 }) {
                     let ty = hy + 1.5;
                     unsafe {
                         rt.DrawLine(D2D_POINT_2F { x: hx + 10.0, y: ty }, D2D_POINT_2F { x: hx + hw - 10.0, y: ty }, &b, 1.2, None);
                     }
                 }
-                if let Some(b) = brush(0x0b1629, 0.25) {
+                if let Some(b) = brush(0x0b1629, if pressed { 0.35 } else { 0.25 }) {
                     let by = hy + hh - 1.5;
                     unsafe {
                         rt.DrawLine(D2D_POINT_2F { x: hx + 10.0, y: by }, D2D_POINT_2F { x: hx + hw - 10.0, y: by }, &b, 1.5, None);
@@ -1131,28 +1166,41 @@ impl Renderer {
                 }
                 unsafe { rt.PopAxisAlignedClip() };
 
-                stroke_rr(hero_rr, 0xbcd0f4, 0.85, 1.2);
+                stroke_rr(hero_rr, rim_hex, 0.85, 1.2);
                 if let Some(div) = brush(0xffffff, 0.24) {
                     let dx = (hx + hw - 56.0).floor() + 0.5;
                     unsafe { rt.DrawLine(D2D_POINT_2F { x: dx, y: hy + 16.0 }, D2D_POINT_2F { x: dx, y: hy + hh - 16.0 }, &div, 1.0, None) };
                 }
-                let lbl = if state.game_running {
-                    format!("RUNNING {}", state.settings.selected_version)
-                } else if state.accounts.active().is_some() {
-                    format!("LAUNCH {}", state.settings.selected_version)
-                } else {
-                    "! SIGN IN".to_string()
+                let lbl = match state.hero_state {
+                    HeroState::Launching => format!("LAUNCHING {}...", state.settings.selected_version),
+                    HeroState::Running => format!("RUNNING {}", state.settings.selected_version),
+                    HeroState::Error => "LAUNCH FAILED".to_string(),
+                    HeroState::Crashed => format!("CRASHED {}", state.settings.selected_version),
+                    HeroState::Idle => {
+                        if state.accounts.active().is_some() {
+                            format!("LAUNCH {}", state.settings.selected_version)
+                        } else {
+                            "! SIGN IN".to_string()
+                        }
+                    }
                 };
-                text(&lbl, &self.fmt_hero, rect(hx + 12.0, hy + 1.5, hw - 68.0, hh), 0x16294a, 0.55);
-                text(&lbl, &self.fmt_hero, rect(hx + 12.0, hy, hw - 68.0, hh), 0xffffff, 1.0);
-                if let Some(b) = brush(0xffffff, 1.0) {
+                let text_dy = if pressed { 1.5 } else { 0.0 };
+                text(&lbl, &self.fmt_hero, rect(hx + 12.0, hy + 1.5 + text_dy, hw - 68.0, hh), shadow_hex, 0.55);
+                text(&lbl, &self.fmt_hero, rect(hx + 12.0, hy + text_dy, hw - 68.0, hh), 0xffffff, 1.0);
+                if let Some(b) = brush(0xffffff, if matches!(state.hero_state, HeroState::Launching | HeroState::Running) { 0.45 } else { 1.0 }) {
                     icons::draw_chevron_down(&rt, &b, hx + hw - 28.0, hy + hh * 0.5, 6.0);
                 }
 
+                let (status_border, cube_col) = match state.hero_state {
+                    HeroState::Error | HeroState::Crashed => (0x8f3840, 0xe06c75),
+                    HeroState::Running => (0x2f8a54, 0x49c97b),
+                    HeroState::Launching => (0x4e6c9e, colors::HIGHLIGHT),
+                    HeroState::Idle => (colors::BORDER, colors::TEXT_MUTED),
+                };
                 let status_rr = rrect(20.0, 212.0, w - 40.0, 44.0, 10.0);
                 fill_rr(status_rr, colors::BG_SURFACE, 1.0);
-                stroke_rr(status_rr, colors::BORDER, 1.0, 1.0);
-                if let Some(b) = brush(colors::TEXT_MUTED, 1.0) {
+                stroke_rr(status_rr, status_border, 1.0, 1.0);
+                if let Some(b) = brush(cube_col, 1.0) {
                     icons::draw_cube(&rt, &b, 42.0, 234.0, 7.5);
                 }
                 text(&state.status_text, &self.fmt_body_bold, rect(62.0, 212.0, w - 130.0, 44.0), colors::TEXT_PRIMARY, 1.0);

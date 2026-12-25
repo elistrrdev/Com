@@ -63,7 +63,7 @@ use discord::DiscordRpc;
 use icons::create_hicon_from_png;
 use sysinfo::SysInfo;
 use tray::{Tray, CMD_ABOUT, CMD_HOME, CMD_QUIT, CMD_SERVERS, CMD_SETTINGS, CMD_SHOW, WM_TRAY_ICON};
-use ui::{Hit, Renderer, SettingsSub, Tab, TextField, UiState, BASE_HEIGHT, BASE_WIDTH, RES_PRESETS};
+use ui::{HeroState, Hit, Renderer, SettingsSub, Tab, TextField, UiState, BASE_HEIGHT, BASE_WIDTH, RES_PRESETS};
 use win::{scale_i32, wide, window_dpi};
 
 const LOGO_BG_PNG: &[u8] = include_bytes!("../../../assets/logo-bg.png");
@@ -81,7 +81,7 @@ pub enum AppEvent {
     MsAuthError(String),
     AvatarReady { uuid: String, bgra: Vec<u8> },
     ServerPing { index: usize, online: Option<u32> },
-    GameState { running: bool, message: String },
+    GameState { state: HeroState, message: String },
     UpdateStarting(String),
 }
 
@@ -215,9 +215,16 @@ fn add_server_from_input(app: &mut App) {
 }
 
 fn start_launch(app: &mut App, server_addr: Option<String>) {
-    if app.state.game_running {
-        app.state.push_toast("Already running", "Close Minecraft before launching again");
-        return;
+    match app.state.hero_state {
+        HeroState::Launching => {
+            app.state.push_toast("Already launching", "Please wait while Minecraft prepares");
+            return;
+        }
+        HeroState::Running => {
+            app.state.push_toast("Already running", "Close Minecraft before launching again");
+            return;
+        }
+        HeroState::Idle | HeroState::Error | HeroState::Crashed => {}
     }
     let Some(acc) = app.state.accounts.active().cloned() else {
         app.state.ms_modal_open = true;
@@ -228,6 +235,8 @@ fn start_launch(app: &mut App, server_addr: Option<String>) {
         return;
     };
     app.state.active_tab = Tab::Home;
+    app.state.hero_state = HeroState::Launching;
+    app.state.status_text = format!("Preparing {}...", app.state.settings.selected_version);
     minecraft::spawn_launch(
         app.state.settings.selected_version.clone(),
         app.state.settings.clone(),
@@ -316,10 +325,11 @@ fn drain_events(hwnd: HWND) {
                         s.online = online;
                     }
                 }
-                AppEvent::GameState { running, message } => {
-                    app.state.game_running = running;
+                AppEvent::GameState { state, message } => {
+                    let was_running = app.state.hero_state == HeroState::Running;
+                    app.state.hero_state = state;
                     app.state.status_text = message;
-                    if running {
+                    if state == HeroState::Running {
                         app.discord.update("Playing Minecraft", &format!("Com {}", app.state.settings.selected_version));
                         match app.state.settings.on_game_launch {
                             1 => unsafe { let _ = ShowWindow(hwnd, SW_MINIMIZE); },
@@ -328,10 +338,12 @@ fn drain_events(hwnd: HWND) {
                         }
                     } else {
                         app.discord.update("In Com Launcher", &format!("Version {}", app.state.settings.selected_version));
-                        match app.state.settings.on_game_close {
-                            1 => show_main(hwnd),
-                            2 => unsafe { let _ = DestroyWindow(hwnd); },
-                            _ => {}
+                        if was_running {
+                            match app.state.settings.on_game_close {
+                                1 => show_main(hwnd),
+                                2 if state == HeroState::Idle => unsafe { let _ = DestroyWindow(hwnd); },
+                                _ => {}
+                            }
                         }
                     }
                 }
@@ -432,8 +444,14 @@ fn handle_click(hwnd: HWND, hit: Hit, x_dip: f32, w_dip: f32) {
             start_launch(app, None);
         }
         Hit::HeroChevron => {
-            app.state.toggle_version();
-            app.discord.update("In Com Launcher", &format!("Version {}", app.state.settings.selected_version));
+            if matches!(app.state.hero_state, HeroState::Idle | HeroState::Error | HeroState::Crashed) {
+                app.state.toggle_version();
+                if matches!(app.state.hero_state, HeroState::Error | HeroState::Crashed) {
+                    app.state.hero_state = HeroState::Idle;
+                    app.state.status_text = "Launch game to view details.".to_string();
+                }
+                app.discord.update("In Com Launcher", &format!("Version {}", app.state.settings.selected_version));
+            }
         }
         Hit::SrvInput => {
             app.state.focused_field = TextField::ServerAddr;
@@ -738,6 +756,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     let hit = app.renderer.hit_test(&app.state, x / scale, y / scale, w_dip, h_dip);
                     if hit != app.state.hover {
                         app.state.hover = hit;
+                        if hit != Hit::HeroMain {
+                            app.state.hero_pressed = false;
+                        }
                         let _ = InvalidateRect(hwnd, None, false);
                     }
                 }
@@ -747,8 +768,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         WM_MOUSELEAVE => {
             if let Some(app) = app_mut() {
                 app.tracking_mouse = false;
-                if app.state.hover != Hit::None {
+                if app.state.hover != Hit::None || app.state.hero_pressed {
                     app.state.hover = Hit::None;
+                    app.state.hero_pressed = false;
                     let _ = InvalidateRect(hwnd, None, false);
                 }
             }
@@ -764,6 +786,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 let w_dip = (rc.right - rc.left) as f32 / scale;
                 let h_dip = (rc.bottom - rc.top) as f32 / scale;
                 let hit = app.renderer.hit_test(&app.state, x / scale, y / scale, w_dip, h_dip);
+                app.state.hero_pressed = hit == Hit::HeroMain;
                 handle_click(hwnd, hit, x / scale, w_dip);
             }
             LRESULT(0)
@@ -773,6 +796,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 if app.state.ram_dragging {
                     app.state.ram_dragging = false;
                     let _ = ReleaseCapture();
+                }
+                if app.state.hero_pressed {
+                    app.state.hero_pressed = false;
+                    let _ = InvalidateRect(hwnd, None, false);
                 }
             }
             LRESULT(0)
