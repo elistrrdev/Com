@@ -1,0 +1,157 @@
+use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+
+use com_shared::{paths, version};
+use serde::{Deserialize, Serialize};
+
+use crate::http;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct ModState {
+    #[serde(default)]
+    installed_tags: HashMap<String, String>,
+}
+
+fn state_path() -> PathBuf {
+    paths::config_dir().join("mod_state.json")
+}
+
+fn load_state() -> ModState {
+    let Ok(raw) = fs::read_to_string(state_path()) else {
+        return ModState::default();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+fn save_state(state: &ModState) {
+    let p = state_path();
+    if let Some(parent) = p.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(state) {
+        let _ = fs::write(p, json);
+    }
+}
+
+pub fn mod_jar_path(version_id: &str) -> PathBuf {
+    paths::mods_dir()
+        .join(version_id)
+        .join(format!("Com-Mod-{}.jar", version_id))
+}
+
+pub fn read_installed_tag(version_id: &str) -> Option<String> {
+    load_state().installed_tags.get(version_id).cloned()
+}
+
+pub fn find_optifine_jar(version_id: &str) -> Option<PathBuf> {
+    let dir = paths::mods_dir().join(version_id);
+    let Ok(entries) = fs::read_dir(dir) else {
+        return None;
+    };
+    let mut matches: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|x| x.to_str())
+                    .map(|x| x.eq_ignore_ascii_case("jar"))
+                    .unwrap_or(false)
+                && p.file_name()
+                    .and_then(|x| x.to_str())
+                    .map(|x| x.to_ascii_lowercase().contains("optifine"))
+                    .unwrap_or(false)
+        })
+        .collect();
+    matches.sort();
+    matches.into_iter().next()
+}
+
+fn find_latest_release_asset(version_id: &str) -> Option<(String, String)> {
+    let (status, val) = http::get_json(version::MOD_RELEASES_API_URL, None).ok()?;
+    if status != 200 {
+        return None;
+    }
+    let releases = val.as_array()?;
+    let target_asset = format!("Com-Mod-{}.jar", version_id);
+    let mut best: Option<(String, String)> = None;
+    for rel in releases {
+        if rel.get("draft").and_then(|v| v.as_bool()).unwrap_or(false) {
+            continue;
+        }
+        let Some(tag) = rel.get("tag_name").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if version::parse_release_version(tag).is_none() {
+            continue;
+        }
+        let Some(assets) = rel.get("assets").and_then(|v| v.as_array()) else {
+            continue;
+        };
+        for a in assets {
+            let name = a.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let url = a
+                .get("browser_download_url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if name.eq_ignore_ascii_case(&target_asset) && !url.is_empty() {
+                match &best {
+                    Some((cur_tag, _)) if !version::is_newer_tag(cur_tag, tag) => {}
+                    _ => best = Some((tag.to_string(), url.to_string())),
+                }
+            }
+        }
+    }
+    best
+}
+
+fn is_valid_jar(bytes: &[u8]) -> bool {
+    bytes.len() > 22 && bytes[0] == b'P' && bytes[1] == b'K' && bytes[2] == 0x03 && bytes[3] == 0x04
+}
+
+pub fn ensure_com_mod(version_id: &str, send_status: &dyn Fn(&str)) -> Option<PathBuf> {
+    if version_id != "1.8.9" && version_id != "1.7.10" {
+        return None;
+    }
+    let target = mod_jar_path(version_id);
+    let cached_exists = target.is_file();
+    let mut state = load_state();
+    let current_tag = state.installed_tags.get(version_id).cloned();
+
+    send_status(&format!("Checking Com-Mod {} updates...", version_id));
+    if let Some((latest_tag, url)) = find_latest_release_asset(version_id) {
+        let needs_download = match &current_tag {
+            Some(cur) if cached_exists => version::is_newer_tag(cur, &latest_tag),
+            _ => true,
+        };
+        if needs_download {
+            send_status(&format!("Updating Com-Mod {} ({})...", version_id, latest_tag));
+            if let Ok(bytes) = http::get_bytes(&url) {
+                if is_valid_jar(&bytes) {
+                    if let Some(parent) = target.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    let tmp = target.with_extension("jar.tmp");
+                    if fs::write(&tmp, &bytes).is_ok() {
+                        if target.exists() {
+                            let _ = fs::remove_file(&target);
+                        }
+                        if fs::rename(&tmp, &target).is_ok() {
+                            state.installed_tags.insert(version_id.to_string(), latest_tag);
+                            save_state(&state);
+                            return Some(target);
+                        }
+                        let _ = fs::remove_file(&tmp);
+                    }
+                }
+            }
+        }
+    }
+
+    if target.is_file() {
+        Some(target)
+    } else {
+        None
+    }
+}
