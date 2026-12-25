@@ -323,6 +323,9 @@ pub fn spawn_launch(
         }
         jvm.push(format!("-Dcom.launcher.version={}", version::APP_VERSION));
         jvm.push(format!("-Dcom.mc.version={}", version_id));
+        if settings.fullscreen && com_mod_jar.is_some() {
+            jvm.push("-Dorg.lwjgl.opengl.Window.undecorated=true".to_string());
+        }
         if let Some(tag) = mod_updater::read_installed_tag(&version_id) {
             jvm.push(format!("-Dcom.mod.version={}", tag));
         }
@@ -359,7 +362,16 @@ pub fn spawn_launch(
             jvm.push(tc);
         }
         if settings.fullscreen {
-            jvm.push("--fullscreen".to_string());
+            if com_mod_jar.is_some() {
+                let sw = unsafe { windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CXSCREEN) }.max(640);
+                let sh = unsafe { windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CYSCREEN) }.max(480);
+                jvm.push("--width".to_string());
+                jvm.push(sw.to_string());
+                jvm.push("--height".to_string());
+                jvm.push(sh.to_string());
+            } else {
+                jvm.push("--fullscreen".to_string());
+            }
         } else {
             jvm.push("--width".to_string());
             jvm.push(settings.res_width.max(320).to_string());
