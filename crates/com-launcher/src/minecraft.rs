@@ -16,6 +16,7 @@ use crate::mod_updater;
 use crate::sha;
 use crate::servers::split_host_port;
 use crate::ui::HeroState;
+use crate::updater;
 use crate::AppEvent;
 
 const MANIFEST_URL: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
@@ -38,6 +39,21 @@ fn rule_allows_windows(rules: Option<&Value>) -> bool {
         }
     }
     allow
+}
+
+fn find_debug_dir() -> Option<PathBuf> {
+    if updater::is_installed_copy() {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?;
+    for ancestor in exe.ancestors().skip(1).take(4) {
+        if ancestor.join("mod").is_dir() && ancestor.join("builds").is_dir() {
+            let dbg = ancestor.join("debugging");
+            let _ = fs::create_dir_all(&dbg);
+            return Some(dbg);
+        }
+    }
+    None
 }
 
 fn ensure_file(path: &Path, url: &str, expected_sha1: Option<&str>) -> Result<(), String> {
@@ -316,6 +332,10 @@ pub fn spawn_launch(
         if avatar_file.is_file() {
             jvm.push(format!("-Dcom.avatar.path={}", avatar_file.display()));
         }
+        let debug_dir = find_debug_dir();
+        if let Some(ref dbg) = debug_dir {
+            jvm.push(format!("-Dcom.debug.log={}", dbg.join(format!("com-mod-{}.log", version_id)).display()));
+        }
         jvm.push(format!("-Djava.library.path={}", natives_dir.display()));
         jvm.push("-cp".to_string());
         jvm.push(cp);
@@ -369,9 +389,25 @@ pub fn spawn_launch(
         cmd.args(&jvm)
             .current_dir(&game_dir)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
             .creation_flags(0x0800_0000);
+        if let Some(ref dbg) = debug_dir {
+            let mc_log = dbg.join(format!("mc-{}.log", version_id));
+            match fs::File::create(&mc_log) {
+                Ok(out) => match out.try_clone() {
+                    Ok(err) => {
+                        cmd.stdout(Stdio::from(out)).stderr(Stdio::from(err));
+                    }
+                    Err(_) => {
+                        cmd.stdout(Stdio::from(out)).stderr(Stdio::null());
+                    }
+                },
+                Err(_) => {
+                    cmd.stdout(Stdio::null()).stderr(Stdio::null());
+                }
+            }
+        } else {
+            cmd.stdout(Stdio::null()).stderr(Stdio::null());
+        }
 
         match cmd.spawn() {
             Ok(mut child) => {
