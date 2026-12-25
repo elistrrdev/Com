@@ -142,11 +142,29 @@ pub fn draw_check(rt: &ID2D1HwndRenderTarget, b: &ID2D1SolidColorBrush, cx: f32,
     }
 }
 
-pub fn draw_refresh(rt: &ID2D1HwndRenderTarget, b: &ID2D1SolidColorBrush, cx: f32, cy: f32, r: f32) {
+pub fn draw_refresh(rt: &ID2D1HwndRenderTarget, d2d: &ID2D1Factory, b: &ID2D1SolidColorBrush, cx: f32, cy: f32, r: f32) {
     unsafe {
-        rt.DrawEllipse(&D2D1_ELLIPSE { point: pt(cx, cy), radiusX: r, radiusY: r }, b, 1.4, None);
-        rt.DrawLine(pt(cx + r * 0.5, cy - r * 0.9), pt(cx + r * 1.05, cy - r * 0.2), b, 1.4, None);
-        rt.DrawLine(pt(cx + r * 0.25, cy - r * 0.15), pt(cx + r * 1.05, cy - r * 0.2), b, 1.4, None);
+        let Ok(geo) = d2d.CreatePathGeometry() else { return };
+        let Ok(sink) = geo.Open() else { return };
+        let a0 = -35.0f32.to_radians();
+        let a1 = 245.0f32.to_radians();
+        let start = pt(cx + r * a0.cos(), cy + r * a0.sin());
+        let end = pt(cx + r * a1.cos(), cy + r * a1.sin());
+        sink.BeginFigure(start, windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_BEGIN_HOLLOW);
+        sink.AddArc(&windows::Win32::Graphics::Direct2D::D2D1_ARC_SEGMENT {
+            point: end,
+            size: windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_F { width: r, height: r },
+            rotationAngle: 0.0,
+            sweepDirection: windows::Win32::Graphics::Direct2D::D2D1_SWEEP_DIRECTION_CLOCKWISE,
+            arcSize: windows::Win32::Graphics::Direct2D::D2D1_ARC_SIZE_LARGE,
+        });
+        sink.EndFigure(windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_END_OPEN);
+        let _ = sink.Close();
+        rt.DrawGeometry(&geo, b, 1.5, None);
+        let ax = start.x;
+        let ay = start.y;
+        rt.DrawLine(pt(ax - 3.6, ay - 0.6), pt(ax + 0.5, ay + 0.5), b, 1.5, None);
+        rt.DrawLine(pt(ax - 0.2, ay - 4.0), pt(ax + 0.5, ay + 0.5), b, 1.5, None);
     }
 }
 
@@ -227,6 +245,6 @@ pub fn draw_copy(rt: &ID2D1HwndRenderTarget, b: &ID2D1SolidColorBrush, x: f32, y
     }
 }
 
-pub fn draw_reset_arrow(rt: &ID2D1HwndRenderTarget, b: &ID2D1SolidColorBrush, cx: f32, cy: f32, r: f32) {
-    draw_refresh(rt, b, cx, cy, r);
+pub fn draw_reset_arrow(rt: &ID2D1HwndRenderTarget, d2d: &ID2D1Factory, b: &ID2D1SolidColorBrush, cx: f32, cy: f32, r: f32) {
+    draw_refresh(rt, d2d, b, cx, cy, r);
 }

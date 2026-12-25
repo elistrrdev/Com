@@ -4,11 +4,12 @@ version = "0.1.0"
 edition = "2021"
 
 [[bin]]
-name = "com"
+name = "Com"
 path = "src/main.rs"
 
 [dependencies]
 com-shared = { path = "../com-shared" }
+qrcode = { version = "0.15", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 windows = { version = "0.58", features = [
@@ -20,7 +21,10 @@ windows = { version = "0.58", features = [
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
+    "Win32_Networking_WinHttp",
     "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_DataExchange",
     "Win32_System_LibraryLoader",

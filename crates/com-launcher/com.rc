@@ -18,12 +18,12 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "CompanyName", "elistrrdev"
-            VALUE "FileDescription", "com"
+            VALUE "FileDescription", "Com"
             VALUE "FileVersion", "2026-12-25"
-            VALUE "InternalName", "com"
+            VALUE "InternalName", "Com"
             VALUE "LegalCopyright", "Copyright (c) 2026 elistrrdev. All rights reserved."
-            VALUE "OriginalFilename", "com.exe"
-            VALUE "ProductName", "com"
+            VALUE "OriginalFilename", "Com.exe"
+            VALUE "ProductName", "Com"
             VALUE "ProductVersion", "2026-12-25"
         END
     END

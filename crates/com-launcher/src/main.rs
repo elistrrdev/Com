@@ -1,15 +1,24 @@
 #![windows_subsystem = "windows"]
 
+mod accounts;
 mod config;
+mod discord;
+mod http;
 mod icons;
+mod jre;
+mod minecraft;
+mod servers;
+mod sha;
 mod sysinfo;
 mod tray;
 mod ui;
+mod updater;
 mod win;
 
 use std::fs;
 use std::ptr;
 use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
 
 use com_shared::{paths, version};
 use windows::core::PCWSTR;
@@ -48,7 +57,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_SIZE, WM_TIMER, WNDCLASSEXW, WS_CLIPCHILDREN, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
 };
 
+use accounts::{Account, AccountsStore};
 use config::{load_servers, save_servers, ServerEntry, Settings};
+use discord::DiscordRpc;
 use icons::create_hicon_from_png;
 use sysinfo::SysInfo;
 use tray::{Tray, CMD_ABOUT, CMD_HOME, CMD_QUIT, CMD_SERVERS, CMD_SETTINGS, CMD_SHOW, WM_TRAY_ICON};
@@ -56,16 +67,31 @@ use ui::{Hit, Renderer, SettingsSub, Tab, TextField, UiState, BASE_HEIGHT, BASE_
 use win::{scale_i32, wide, window_dpi};
 
 const LOGO_BG_PNG: &[u8] = include_bytes!("../../../assets/logo-bg.png");
-const WINDOW_CLASS: &str = "comClientWindow";
+const WINDOW_CLASS: &str = "ComClientWindow";
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const TIMER_TOAST: usize = 1;
+const TIMER_EVENTS: usize = 2;
 const CF_UNICODETEXT_ID: u32 = 13;
+
+pub enum AppEvent {
+    Status(String),
+    Toast(String, String),
+    MsDeviceCode { user_code: String, verification_uri: String, expires_in: u32 },
+    MsSignedIn(Account),
+    MsAuthError(String),
+    ServerPing { index: usize, online: Option<u32> },
+    GameState { running: bool, message: String },
+    UpdateStarting(String),
+}
 
 struct App {
     dpi: u32,
     state: UiState,
     renderer: Renderer,
     tray: Option<Tray>,
+    discord: DiscordRpc,
+    tx: Sender<AppEvent>,
+    rx: Receiver<AppEvent>,
     tracking_mouse: bool,
 }
 
@@ -183,7 +209,31 @@ fn add_server_from_input(app: &mut App) {
     app.state.servers.push(ServerEntry { name, address: addr, online: None });
     save_servers(&app.state.servers);
     app.state.server_input.clear();
-    app.state.push_toast("Server added", "Saved to config\\servers.json");
+    servers::spawn_ping_all(app.state.servers.clone(), app.state.settings.selected_version.clone(), app.tx.clone());
+    app.state.push_toast("Server added", "Pinging server...");
+}
+
+fn start_launch(app: &mut App, server_addr: Option<String>) {
+    if app.state.game_running {
+        app.state.push_toast("Already running", "Close Minecraft before launching again");
+        return;
+    }
+    let Some(acc) = app.state.accounts.active().cloned() else {
+        app.state.ms_modal_open = true;
+        app.state.ms_loading = true;
+        app.state.ms_error.clear();
+        app.state.ms_code.clear();
+        accounts::spawn_device_code_login(app.tx.clone());
+        return;
+    };
+    app.state.active_tab = Tab::Home;
+    minecraft::spawn_launch(
+        app.state.settings.selected_version.clone(),
+        app.state.settings.clone(),
+        acc,
+        server_addr,
+        app.tx.clone(),
+    );
 }
 
 fn show_main(hwnd: HWND) {
@@ -201,6 +251,9 @@ fn set_tab(hwnd: HWND, tab: Tab) {
         app.state.presets_open = false;
         app.state.focused_field = TextField::None;
         app.state.scroll_settings = 0.0;
+        if tab == Tab::Servers && !app.state.servers.is_empty() {
+            servers::spawn_ping_all(app.state.servers.clone(), app.state.settings.selected_version.clone(), app.tx.clone());
+        }
     }
     show_main(hwnd);
     unsafe { let _ = InvalidateRect(hwnd, None, false); }
@@ -215,6 +268,77 @@ fn dispatch_tray_cmd(hwnd: HWND, cmd: usize) {
         CMD_SHOW => show_main(hwnd),
         CMD_QUIT => unsafe { let _ = DestroyWindow(hwnd); },
         _ => {}
+    }
+}
+
+fn drain_events(hwnd: HWND) {
+    let mut dirty = false;
+    let mut close_for_update = false;
+    if let Some(app) = unsafe { app_mut() } {
+        while let Ok(ev) = app.rx.try_recv() {
+            dirty = true;
+            match ev {
+                AppEvent::Status(s) => app.state.status_text = s,
+                AppEvent::Toast(t, s) => app.state.push_toast(t, s),
+                AppEvent::MsDeviceCode { user_code, verification_uri, expires_in } => {
+                    app.state.ms_loading = false;
+                    app.state.ms_code = user_code;
+                    app.state.ms_uri = verification_uri;
+                    app.state.ms_expires_left = expires_in;
+                    app.state.ms_error.clear();
+                }
+                AppEvent::MsSignedIn(acc) => {
+                    if let Some(existing) = app.state.accounts.accounts.iter().position(|a| a.uuid == acc.uuid) {
+                        app.state.accounts.accounts[existing] = acc;
+                        app.state.accounts.selected = Some(existing);
+                    } else {
+                        app.state.accounts.accounts.push(acc);
+                        app.state.accounts.selected = Some(app.state.accounts.accounts.len() - 1);
+                    }
+                    app.state.accounts.save();
+                    app.state.ms_modal_open = false;
+                    app.state.ms_loading = false;
+                    app.state.push_toast("Successfully logged in!", "Ready to launch Com Client");
+                }
+                AppEvent::MsAuthError(err) => {
+                    app.state.ms_loading = false;
+                    app.state.ms_error = err;
+                }
+                AppEvent::ServerPing { index, online } => {
+                    if let Some(s) = app.state.servers.get_mut(index) {
+                        s.online = online;
+                    }
+                }
+                AppEvent::GameState { running, message } => {
+                    app.state.game_running = running;
+                    app.state.status_text = message;
+                    if running {
+                        app.discord.update("Playing Minecraft", &format!("Com {}", app.state.settings.selected_version));
+                        match app.state.settings.on_game_launch {
+                            1 => unsafe { let _ = ShowWindow(hwnd, SW_MINIMIZE); },
+                            2 => unsafe { let _ = ShowWindow(hwnd, SW_HIDE); },
+                            _ => {}
+                        }
+                    } else {
+                        app.discord.update("In Com Launcher", &format!("Version {}", app.state.settings.selected_version));
+                        match app.state.settings.on_game_close {
+                            1 => show_main(hwnd),
+                            2 => unsafe { let _ = DestroyWindow(hwnd); },
+                            _ => {}
+                        }
+                    }
+                }
+                AppEvent::UpdateStarting(_) => {
+                    close_for_update = true;
+                }
+            }
+        }
+    }
+    if dirty {
+        unsafe { let _ = InvalidateRect(hwnd, None, false); }
+    }
+    if close_for_update {
+        unsafe { let _ = DestroyWindow(hwnd); }
     }
 }
 
@@ -239,20 +363,41 @@ fn handle_click(hwnd: HWND, hit: Hit, x_dip: f32, w_dip: f32) {
         Hit::Accounts => {
             app.state.accounts_open = !app.state.accounts_open;
         }
+        Hit::AccountsSelect(i) => {
+            if i < app.state.accounts.accounts.len() {
+                app.state.accounts.selected = Some(i);
+                app.state.accounts.save();
+            }
+            app.state.accounts_open = false;
+        }
+        Hit::AccountsRemove(i) => {
+            if i < app.state.accounts.accounts.len() {
+                app.state.accounts.accounts.remove(i);
+                app.state.accounts.selected = if app.state.accounts.accounts.is_empty() { None } else { Some(0) };
+                app.state.accounts.save();
+            }
+        }
         Hit::AccountsAddMs => {
             app.state.accounts_open = false;
             app.state.ms_modal_open = true;
+            app.state.ms_loading = true;
+            app.state.ms_error.clear();
+            app.state.ms_code.clear();
+            app.state.ms_expires_left = 900;
+            accounts::spawn_device_code_login(app.tx.clone());
         }
         Hit::ModalClose => {
             app.state.accounts_open = false;
             app.state.ms_modal_open = false;
         }
         Hit::ModalCopyCode => {
-            copy_clipboard(hwnd, "PHASE-3");
-            app.state.push_toast("Code copied", "Live OAuth2 arrives in Phase 3");
+            if !app.state.ms_code.is_empty() {
+                copy_clipboard(hwnd, &app.state.ms_code);
+                app.state.push_toast("Code copied", app.state.ms_code.clone());
+            }
         }
         Hit::ModalOpenLink => {
-            open_target("https://www.microsoft.com/link");
+            open_target(&app.state.ms_uri);
         }
         Hit::TabHome => set_tab(hwnd, Tab::Home),
         Hit::TabServers => set_tab(hwnd, Tab::Servers),
@@ -264,10 +409,11 @@ fn handle_click(hwnd: HWND, hit: Hit, x_dip: f32, w_dip: f32) {
             app.state.scroll_settings = 0.0;
         }
         Hit::HeroMain => {
-            app.state.push_toast("Sign in required", "Microsoft login arrives in Phase 3");
+            start_launch(app, None);
         }
         Hit::HeroChevron => {
             app.state.toggle_version();
+            app.discord.update("In Com Launcher", &format!("Version {}", app.state.settings.selected_version));
         }
         Hit::SrvInput => {
             app.state.focused_field = TextField::ServerAddr;
@@ -276,15 +422,19 @@ fn handle_click(hwnd: HWND, hit: Hit, x_dip: f32, w_dip: f32) {
             add_server_from_input(app);
         }
         Hit::SrvSync => {
-            app.state.push_toast("Sync queued", "In-game servers.dat sync arrives in Phase 3");
+            match servers::write_servers_dat(&app.state.servers) {
+                Ok(_) => app.state.push_toast("Synced", "Updated game\\servers.dat"),
+                Err(e) => app.state.push_toast("Sync failed", e.to_string()),
+            }
         }
         Hit::SrvRefresh => {
-            app.state.push_toast("Ping queued", "Live server status ping arrives in Phase 3");
+            servers::spawn_ping_all(app.state.servers.clone(), app.state.settings.selected_version.clone(), app.tx.clone());
+            app.state.push_toast("Refreshing", "Pinging saved servers...");
         }
         Hit::SrvPlay(i) => {
             if let Some(s) = app.state.servers.get(i) {
                 let addr = s.address.clone();
-                app.state.push_toast("Sign in to join", addr);
+                start_launch(app, Some(addr));
             }
         }
         Hit::SrvDelete(i) => {
@@ -314,20 +464,14 @@ fn handle_click(hwnd: HWND, hit: Hit, x_dip: f32, w_dip: f32) {
             app.state.confirm_reset_game = false;
             app.state.confirm_reset_launcher = false;
         }
-        Hit::SetPrealloc => {
-            app.state.settings.preallocate = !app.state.settings.preallocate;
-            app.state.settings.save();
-        }
+        Hit::SetPrealloc => { app.state.settings.preallocate = !app.state.settings.preallocate; app.state.settings.save(); }
         Hit::SetRamSlider => {
             app.state.ram_dragging = true;
             unsafe { SetCapture(hwnd) };
             update_ram_from_x(app, x_dip, w_dip);
         }
         Hit::SetRamBox => { app.state.focused_field = TextField::RamMb; }
-        Hit::SetFullscreen => {
-            app.state.settings.fullscreen = !app.state.settings.fullscreen;
-            app.state.settings.save();
-        }
+        Hit::SetFullscreen => { app.state.settings.fullscreen = !app.state.settings.fullscreen; app.state.settings.save(); }
         Hit::SetResW => { app.state.focused_field = TextField::ResW; }
         Hit::SetResH => { app.state.focused_field = TextField::ResH; }
         Hit::SetPresetsBtn => { app.state.presets_open = !app.state.presets_open; }
@@ -339,25 +483,23 @@ fn handle_click(hwnd: HWND, hit: Hit, x_dip: f32, w_dip: f32) {
             }
             app.state.presets_open = false;
         }
-        Hit::SetIntelFlag => {
-            app.state.settings.intel_perf_flag = !app.state.settings.intel_perf_flag;
-            app.state.settings.save();
-        }
+        Hit::SetIntelFlag => { app.state.settings.intel_perf_flag = !app.state.settings.intel_perf_flag; app.state.settings.save(); }
         Hit::SetJvmInput => { app.state.focused_field = TextField::JvmArgs; }
-        Hit::SetGameErr => {
-            app.state.settings.on_game_error = (app.state.settings.on_game_error + 1) % 2;
-            app.state.settings.save();
-        }
-        Hit::SetGameCrash => {
-            app.state.settings.on_game_crash = (app.state.settings.on_game_crash + 1) % 3;
-            app.state.settings.save();
-        }
+        Hit::SetGameErr => { app.state.settings.on_game_error = (app.state.settings.on_game_error + 1) % 2; app.state.settings.save(); }
+        Hit::SetGameCrash => { app.state.settings.on_game_crash = (app.state.settings.on_game_crash + 1) % 3; app.state.settings.save(); }
         Hit::SetCmdPre => { app.state.focused_field = TextField::PreLaunch; }
         Hit::SetCmdWrap => { app.state.focused_field = TextField::Wrapper; }
         Hit::SetCmdPost => { app.state.focused_field = TextField::PostExit; }
         Hit::SetOnLaunch(v) => { app.state.settings.on_game_launch = v; app.state.settings.save(); }
         Hit::SetOnClose(v) => { app.state.settings.on_game_close = v; app.state.settings.save(); }
-        Hit::SetDiscord(v) => { app.state.settings.discord_rpc = v; app.state.settings.save(); }
+        Hit::SetDiscord(v) => {
+            app.state.settings.discord_rpc = v;
+            app.state.settings.save();
+            app.discord.set_mode(v);
+            if v == 0 {
+                app.discord.update("In Com Launcher", &format!("Version {}", app.state.settings.selected_version));
+            }
+        }
         Hit::SetStartup(v) => { app.state.settings.on_system_startup = v; app.state.settings.save(); }
         Hit::SetDeepBehavior(v) => { app.state.settings.deep_link_behavior = v; app.state.settings.save(); }
         Hit::SetDeepVersion(v) => { app.state.settings.deep_link_version = v; app.state.settings.save(); }
@@ -387,10 +529,7 @@ fn handle_click(hwnd: HWND, hit: Hit, x_dip: f32, w_dip: f32) {
             let _ = paths::ensure_data_layout();
             app.state.push_toast("JRE cleared", "Java 8 will re-download on launch");
         }
-        Hit::ResetLauncherCfg => {
-            app.state.settings.reset_launcher();
-            app.state.push_toast("Launcher reset", "Launcher settings restored");
-        }
+        Hit::ResetLauncherCfg => { app.state.settings.reset_launcher(); app.state.push_toast("Launcher reset", "Launcher settings restored"); }
         Hit::ResetAll => {
             if !app.state.confirm_reset_all {
                 app.state.confirm_reset_all = true;
@@ -401,7 +540,8 @@ fn handle_click(hwnd: HWND, hit: Hit, x_dip: f32, w_dip: f32) {
                 app.state.settings = Settings::default();
                 app.state.settings.save();
                 app.state.servers.clear();
-                app.state.push_toast("All data reset", "%APPDATA%\\com-client recreated");
+                app.state.accounts = AccountsStore::default();
+                app.state.push_toast("All data reset", "%APPDATA%\\Com-Client recreated");
             }
         }
         Hit::ResetGameDir => {
@@ -411,7 +551,7 @@ fn handle_click(hwnd: HWND, hit: Hit, x_dip: f32, w_dip: f32) {
                 app.state.confirm_reset_game = false;
                 let _ = fs::remove_dir_all(paths::game_dir());
                 let _ = paths::ensure_data_layout();
-                app.state.push_toast("Game directory reset", "Cleared %APPDATA%\\com-client\\game");
+                app.state.push_toast("Game directory reset", "Cleared %APPDATA%\\Com-Client\\game");
             }
         }
         Hit::ResetLauncherFull => {
@@ -424,12 +564,8 @@ fn handle_click(hwnd: HWND, hit: Hit, x_dip: f32, w_dip: f32) {
                 app.state.push_toast("Launcher reset", "Settings restored to default");
             }
         }
-        Hit::AboutSupport | Hit::AboutDocs | Hit::AboutFaq | Hit::AboutGithub => {
-            open_target(version::REPO_URL);
-        }
-        Hit::AboutDiscord => {
-            app.state.push_toast("Discord link pending", "Add invite URL in version.rs");
-        }
+        Hit::AboutSupport | Hit::AboutDocs | Hit::AboutFaq | Hit::AboutGithub => open_target(version::REPO_URL),
+        Hit::AboutDiscord => app.state.push_toast("Discord link pending", "Add invite URL in version.rs"),
         Hit::AboutLogsDir => {
             let d = paths::logs_dir();
             let _ = fs::create_dir_all(&d);
@@ -443,9 +579,7 @@ fn handle_click(hwnd: HWND, hit: Hit, x_dip: f32, w_dip: f32) {
                 app.state.push_toast("No logs yet", "Launch Minecraft to generate latest.log");
             }
         }
-        Hit::ToastClose => {
-            app.state.toast = None;
-        }
+        Hit::ToastClose => { app.state.toast = None; }
         Hit::None => {}
     }
 
@@ -479,20 +613,31 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 std::mem::size_of_val(&dark) as u32,
             );
             let _ = SetTimer(hwnd, TIMER_TOAST, 1000, None);
+            let _ = SetTimer(hwnd, TIMER_EVENTS, 100, None);
             LRESULT(0)
         }
         WM_TIMER => {
             if wp.0 == TIMER_TOAST {
                 if let Some(app) = app_mut() {
+                    let mut redraw = false;
                     if let Some(t) = app.state.toast.as_mut() {
                         if t.ticks_left <= 1 {
                             app.state.toast = None;
-                            let _ = InvalidateRect(hwnd, None, false);
                         } else {
                             t.ticks_left -= 1;
                         }
+                        redraw = true;
+                    }
+                    if app.state.ms_modal_open && app.state.ms_expires_left > 0 {
+                        app.state.ms_expires_left -= 1;
+                        redraw = true;
+                    }
+                    if redraw {
+                        let _ = InvalidateRect(hwnd, None, false);
                     }
                 }
+            } else if wp.0 == TIMER_EVENTS {
+                drain_events(hwnd);
             }
             LRESULT(0)
         }
@@ -722,6 +867,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_DESTROY => {
             let _ = KillTimer(hwnd, TIMER_TOAST);
+            let _ = KillTimer(hwnd, TIMER_EVENTS);
             let p = APP_PTR.swap(ptr::null_mut(), Ordering::Relaxed);
             if !p.is_null() {
                 drop(Box::from_raw(p));
@@ -804,16 +950,28 @@ fn main() {
     }
 
     let settings = Settings::load();
-    let servers = load_servers();
+    let servers_list = load_servers();
+    let accounts_store = AccountsStore::load();
     let info = SysInfo::gather();
     let renderer = Renderer::new().expect("d2d renderer");
     let tray = Tray::new(hwnd);
+    let (tx, rx) = mpsc::channel();
+    let mut discord = DiscordRpc::new(settings.discord_rpc);
+    discord.update("In Com Launcher", &format!("Version {}", settings.selected_version));
+
+    if !servers_list.is_empty() {
+        servers::spawn_ping_all(servers_list.clone(), settings.selected_version.clone(), tx.clone());
+    }
+    updater::spawn_check(tx.clone());
 
     let app = Box::new(App {
         dpi,
-        state: UiState::new(settings, servers, info),
+        state: UiState::new(settings, servers_list, accounts_store, info),
         renderer,
         tray: Some(tray),
+        discord,
+        tx,
+        rx,
         tracking_mouse: false,
     });
     APP_PTR.store(Box::into_raw(app), Ordering::Relaxed);
