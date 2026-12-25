@@ -53,8 +53,8 @@ pub fn crash_reports_dir() -> PathBuf {
     data_root().join("crash-reports")
 }
 
-pub fn mods_dir() -> PathBuf {
-    data_root().join("mods")
+pub fn core_dir() -> PathBuf {
+    data_root().join("core")
 }
 
 pub fn avatars_dir() -> PathBuf {
@@ -82,9 +82,9 @@ pub fn ensure_data_layout() -> io::Result<()> {
         downloads_dir(),
         logs_dir(),
         crash_reports_dir(),
-        mods_dir(),
-        mods_dir().join("1.7.10"),
-        mods_dir().join("1.8.9"),
+        core_dir(),
+        core_dir().join("1.7.10"),
+        core_dir().join("1.8.9"),
         avatars_dir(),
     ] {
         fs::create_dir_all(dir)?;

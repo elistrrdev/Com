@@ -256,13 +256,19 @@ pub fn spawn_launch(
         }
 
         let com_mod_jar = mod_updater::ensure_com_mod(&version_id, &send_status);
-        let optifine_jar = mod_updater::find_optifine_jar(&version_id);
+        let optimizer_jar = mod_updater::ensure_com_optimizer(&version_id, &send_status);
         let com_tweaker = match version_id.as_str() {
             "1.8.9" => Some("dev.elistrr.com.v1_8_9.ComTweaker"),
             "1.7.10" => Some("dev.elistrr.com.v1_7_10.ComTweaker"),
             _ => None,
         };
-        let use_launchwrapper = (com_mod_jar.is_some() && com_tweaker.is_some()) || optifine_jar.is_some();
+        let optimizer_tweaker = match version_id.as_str() {
+            "1.8.9" => Some("dev.elistrr.optimizer.v1_8_9.OptimizerTweaker"),
+            "1.7.10" => Some("dev.elistrr.optimizer.v1_7_10.OptimizerTweaker"),
+            _ => None,
+        };
+        let use_launchwrapper = (com_mod_jar.is_some() && com_tweaker.is_some())
+            || (optimizer_jar.is_some() && optimizer_tweaker.is_some());
 
         let mut main_class = ver_json.get("mainClass").and_then(|v| v.as_str()).unwrap_or("net.minecraft.client.main.Main").to_string();
         let mut tweaks: Vec<String> = Vec::new();
@@ -270,32 +276,24 @@ pub fn spawn_launch(
             let lw_path = libs_dir.join(version::LAUNCHWRAPPER_REL_PATH);
             send_status("Checking LaunchWrapper...");
             if ensure_file(&lw_path, version::LAUNCHWRAPPER_URL, Some(version::LAUNCHWRAPPER_SHA1)).is_ok() {
-                let mut asm_ready = com_mod_jar.is_some();
-                if !asm_ready {
-                    let asm_path = libs_dir.join(version::ASM_ALL_REL_PATH);
-                    if ensure_file(&asm_path, version::ASM_ALL_URL, Some(version::ASM_ALL_SHA1)).is_ok() {
-                        if !classpath.iter().any(|p| p == &asm_path) {
-                            classpath.insert(0, asm_path);
-                        }
-                        asm_ready = true;
+                if !classpath.iter().any(|p| p == &lw_path) {
+                    classpath.insert(0, lw_path);
+                }
+                if let Some(opt_jar) = &optimizer_jar {
+                    classpath.insert(0, opt_jar.clone());
+                }
+                if let Some(jar) = &com_mod_jar {
+                    classpath.insert(0, jar.clone());
+                    if let Some(tc) = com_tweaker {
+                        tweaks.push(tc.to_string());
                     }
                 }
-                if asm_ready {
-                    if !classpath.iter().any(|p| p == &lw_path) {
-                        classpath.insert(0, lw_path);
+                if optimizer_jar.is_some() {
+                    if let Some(tc) = optimizer_tweaker {
+                        tweaks.push(tc.to_string());
                     }
-                    if let Some(jar) = &com_mod_jar {
-                        classpath.insert(0, jar.clone());
-                        if let Some(tc) = com_tweaker {
-                            tweaks.push(tc.to_string());
-                        }
-                    }
-                    if let Some(of_jar) = &optifine_jar {
-                        classpath.insert(0, of_jar.clone());
-                        tweaks.push("optifine.OptiFineTweaker".to_string());
-                    }
-                    main_class = "net.minecraft.launchwrapper.Launch".to_string();
                 }
+                main_class = "net.minecraft.launchwrapper.Launch".to_string();
             }
         }
 
@@ -329,6 +327,9 @@ pub fn spawn_launch(
         if let Some(tag) = mod_updater::read_installed_tag(&version_id) {
             jvm.push(format!("-Dcom.mod.version={}", tag));
         }
+        if let Some(tag) = mod_updater::read_installed_optimizer_tag(&version_id) {
+            jvm.push(format!("-Dcom.optimizer.version={}", tag));
+        }
         jvm.push(format!("-Dcom.account.name={}", account.username));
         jvm.push(format!("-Dcom.account.uuid={}", account.uuid));
         let avatar_file = paths::avatars_dir().join(format!("{}.bgra", account.uuid));
@@ -338,6 +339,7 @@ pub fn spawn_launch(
         let debug_dir = find_debug_dir();
         if let Some(ref dbg) = debug_dir {
             jvm.push(format!("-Dcom.debug.log={}", dbg.join(format!("com-mod-{}.log", version_id)).display()));
+            jvm.push(format!("-Dcom.optimizer.log={}", dbg.join(format!("com-optimizer-{}.log", version_id)).display()));
         }
         jvm.push(format!("-Djava.library.path={}", natives_dir.display()));
         jvm.push("-cp".to_string());

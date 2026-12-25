@@ -14,6 +14,8 @@ use crate::updater;
 struct ModState {
     #[serde(default)]
     installed_tags: HashMap<String, String>,
+    #[serde(default)]
+    optimizer_tags: HashMap<String, String>,
 }
 
 fn state_path() -> PathBuf {
@@ -38,9 +40,15 @@ fn save_state(state: &ModState) {
 }
 
 pub fn mod_jar_path(version_id: &str) -> PathBuf {
-    paths::mods_dir()
+    paths::core_dir()
         .join(version_id)
         .join(format!("Com-Mod-{}.jar", version_id))
+}
+
+pub fn optimizer_jar_path(version_id: &str) -> PathBuf {
+    paths::core_dir()
+        .join(version_id)
+        .join(format!("Com-Optimizer-{}.jar", version_id))
 }
 
 fn is_valid_jar_file(path: &Path) -> bool {
@@ -76,6 +84,21 @@ fn find_local_dev_mod_jar(version_id: &str) -> Option<PathBuf> {
     None
 }
 
+fn find_local_dev_optimizer_jar(version_id: &str) -> Option<PathBuf> {
+    if updater::is_installed_copy() {
+        return None;
+    }
+    let exe = env::current_exe().ok()?;
+    let target_name = format!("Com-Optimizer-{}.jar", version_id);
+    for ancestor in exe.ancestors().skip(1).take(4) {
+        let candidate = ancestor.join("optimizer").join("builds").join(&target_name);
+        if is_valid_jar_file(&candidate) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 pub fn read_installed_tag(version_id: &str) -> Option<String> {
     if find_local_dev_mod_jar(version_id).is_some() {
         return None;
@@ -83,37 +106,19 @@ pub fn read_installed_tag(version_id: &str) -> Option<String> {
     load_state().installed_tags.get(version_id).cloned()
 }
 
-pub fn find_optifine_jar(version_id: &str) -> Option<PathBuf> {
-    let dir = paths::mods_dir().join(version_id);
-    let Ok(entries) = fs::read_dir(dir) else {
+pub fn read_installed_optimizer_tag(version_id: &str) -> Option<String> {
+    if find_local_dev_optimizer_jar(version_id).is_some() {
         return None;
-    };
-    let mut matches: Vec<PathBuf> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.is_file()
-                && p.extension()
-                    .and_then(|x| x.to_str())
-                    .map(|x| x.eq_ignore_ascii_case("jar"))
-                    .unwrap_or(false)
-                && p.file_name()
-                    .and_then(|x| x.to_str())
-                    .map(|x| x.to_ascii_lowercase().contains("optifine"))
-                    .unwrap_or(false)
-        })
-        .collect();
-    matches.sort();
-    matches.into_iter().next()
+    }
+    load_state().optimizer_tags.get(version_id).cloned()
 }
 
-fn find_latest_release_asset(version_id: &str) -> Option<(String, String)> {
-    let (status, val) = http::get_json(version::MOD_RELEASES_API_URL, None).ok()?;
+fn find_latest_release_asset(api_url: &str, target_asset: &str) -> Option<(String, String)> {
+    let (status, val) = http::get_json(api_url, None).ok()?;
     if status != 200 {
         return None;
     }
     let releases = val.as_array()?;
-    let target_asset = format!("Com-Mod-{}.jar", version_id);
     let mut best: Option<(String, String)> = None;
     for rel in releases {
         if rel.get("draft").and_then(|v| v.as_bool()).unwrap_or(false) {
@@ -163,7 +168,8 @@ pub fn ensure_com_mod(version_id: &str, send_status: &dyn Fn(&str)) -> Option<Pa
     let current_tag = state.installed_tags.get(version_id).cloned();
 
     send_status(&format!("Checking Com-Mod {} updates...", version_id));
-    if let Some((latest_tag, url)) = find_latest_release_asset(version_id) {
+    let asset_name = format!("Com-Mod-{}.jar", version_id);
+    if let Some((latest_tag, url)) = find_latest_release_asset(version::MOD_RELEASES_API_URL, &asset_name) {
         let needs_download = match &current_tag {
             Some(cur) if cached_exists => version::is_newer_tag(cur, &latest_tag),
             _ => true,
@@ -182,6 +188,57 @@ pub fn ensure_com_mod(version_id: &str, send_status: &dyn Fn(&str)) -> Option<Pa
                         }
                         if fs::rename(&tmp, &target).is_ok() {
                             state.installed_tags.insert(version_id.to_string(), latest_tag);
+                            save_state(&state);
+                            return Some(target);
+                        }
+                        let _ = fs::remove_file(&tmp);
+                    }
+                }
+            }
+        }
+    }
+
+    if target.is_file() {
+        Some(target)
+    } else {
+        None
+    }
+}
+
+pub fn ensure_com_optimizer(version_id: &str, send_status: &dyn Fn(&str)) -> Option<PathBuf> {
+    if version_id != "1.8.9" && version_id != "1.7.10" {
+        return None;
+    }
+    if let Some(local_jar) = find_local_dev_optimizer_jar(version_id) {
+        send_status(&format!("Using local Com-Optimizer {} build...", version_id));
+        return Some(local_jar);
+    }
+    let target = optimizer_jar_path(version_id);
+    let cached_exists = target.is_file();
+    let mut state = load_state();
+    let current_tag = state.optimizer_tags.get(version_id).cloned();
+
+    send_status(&format!("Checking Com-Optimizer {} updates...", version_id));
+    let asset_name = format!("Com-Optimizer-{}.jar", version_id);
+    if let Some((latest_tag, url)) = find_latest_release_asset(version::OPTIMIZER_RELEASES_API_URL, &asset_name) {
+        let needs_download = match &current_tag {
+            Some(cur) if cached_exists => version::is_newer_tag(cur, &latest_tag),
+            _ => true,
+        };
+        if needs_download {
+            send_status(&format!("Updating Com-Optimizer {} ({})...", version_id, latest_tag));
+            if let Ok(bytes) = http::get_bytes(&url) {
+                if is_valid_jar(&bytes) {
+                    if let Some(parent) = target.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    let tmp = target.with_extension("jar.tmp");
+                    if fs::write(&tmp, &bytes).is_ok() {
+                        if target.exists() {
+                            let _ = fs::remove_file(&target);
+                        }
+                        if fs::rename(&tmp, &target).is_ok() {
+                            state.optimizer_tags.insert(version_id.to_string(), latest_tag);
                             save_state(&state);
                             return Some(target);
                         }

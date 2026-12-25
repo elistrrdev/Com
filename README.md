@@ -32,7 +32,7 @@ Requires Windows 10 or 11 (64-bit) and an internet connection during setup.
 - Windows may show "Windows protected your PC" because the installer is not code signed yet. Click **More info** and then **Run anyway**.
 - Com keeps its own game directory in `%APPDATA%\Com-Client\game` and does not share worlds, packs or configs with `.minecraft`.
 - Com downloads and manages Java 8 in `%APPDATA%\Com-Client\jre\java8` so 1.7.10 and 1.8.9 run cleanly even if another Java version is installed on your PC.
-- Com uses OptiFine with its own built-in mods rather than Forge (planned for upcoming client releases).
+- Com runs with its own built-in `Com-Mod` and `Com-Optimizer` rather than Forge or third-party mod folders.
 
 ## Community
 
