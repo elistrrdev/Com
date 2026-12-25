@@ -5,11 +5,11 @@ use std::path::PathBuf;
 
 pub fn data_root() -> PathBuf {
     if let Some(appdata) = env::var_os("APPDATA") {
-        PathBuf::from(appdata).join("com-client")
+        PathBuf::from(appdata).join("Com-Client")
     } else if let Some(profile) = env::var_os("USERPROFILE") {
-        PathBuf::from(profile).join("AppData").join("Roaming").join("com-client")
+        PathBuf::from(profile).join("AppData").join("Roaming").join("Com-Client")
     } else {
-        PathBuf::from("com-client")
+        PathBuf::from("Com-Client")
     }
 }
 
@@ -53,8 +53,12 @@ pub fn crash_reports_dir() -> PathBuf {
     data_root().join("crash-reports")
 }
 
+pub fn mods_dir() -> PathBuf {
+    data_root().join("mods")
+}
+
 pub fn temp_dir() -> PathBuf {
-    env::temp_dir().join("com-temp")
+    env::temp_dir().join("Com-temp")
 }
 
 pub fn ensure_data_layout() -> io::Result<()> {
@@ -74,6 +78,9 @@ pub fn ensure_data_layout() -> io::Result<()> {
         downloads_dir(),
         logs_dir(),
         crash_reports_dir(),
+        mods_dir(),
+        mods_dir().join("1.7.10"),
+        mods_dir().join("1.8.9"),
     ] {
         fs::create_dir_all(dir)?;
     }

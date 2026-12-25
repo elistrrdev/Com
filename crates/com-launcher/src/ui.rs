@@ -25,6 +25,7 @@ use windows::Win32::Graphics::DirectWrite::{
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 
+use crate::accounts::AccountsStore;
 use crate::config::{ServerEntry, Settings};
 use crate::icons;
 use crate::sysinfo::SysInfo;
@@ -71,6 +72,8 @@ pub enum Hit {
     None,
     DragBar,
     Accounts,
+    AccountsSelect(usize),
+    AccountsRemove(usize),
     AccountsAddMs,
     ModalClose,
     ModalCopyCode,
@@ -152,11 +155,19 @@ pub struct UiState {
     pub hover: Hit,
     pub settings: Settings,
     pub servers: Vec<ServerEntry>,
+    pub accounts: AccountsStore,
     pub sysinfo: SysInfo,
+    pub status_text: String,
+    pub game_running: bool,
     pub server_input: String,
     pub focused_field: TextField,
     pub accounts_open: bool,
     pub ms_modal_open: bool,
+    pub ms_loading: bool,
+    pub ms_code: String,
+    pub ms_uri: String,
+    pub ms_expires_left: u32,
+    pub ms_error: String,
     pub presets_open: bool,
     pub scroll_settings: f32,
     pub ram_dragging: bool,
@@ -167,18 +178,26 @@ pub struct UiState {
 }
 
 impl UiState {
-    pub fn new(settings: Settings, servers: Vec<ServerEntry>, sysinfo: SysInfo) -> Self {
+    pub fn new(settings: Settings, servers: Vec<ServerEntry>, accounts: AccountsStore, sysinfo: SysInfo) -> Self {
         Self {
             active_tab: Tab::Home,
             settings_sub: SettingsSub::Game,
             hover: Hit::None,
             settings,
             servers,
+            accounts,
             sysinfo,
+            status_text: "Launch game to view details.".to_string(),
+            game_running: false,
             server_input: String::new(),
             focused_field: TextField::None,
             accounts_open: false,
             ms_modal_open: false,
+            ms_loading: false,
+            ms_code: String::new(),
+            ms_uri: "https://www.microsoft.com/link".to_string(),
+            ms_expires_left: 0,
+            ms_error: String::new(),
             presets_open: false,
             scroll_settings: 0.0,
             ram_dragging: false,
@@ -215,8 +234,8 @@ impl UiState {
             return 0.0;
         }
         match self.settings_sub {
-            SettingsSub::Game => 170.0,
-            SettingsSub::Launcher => 210.0,
+            SettingsSub::Game => 64.0,
+            SettingsSub::Launcher => 168.0,
             SettingsSub::Reset => 0.0,
         }
     }
@@ -447,11 +466,23 @@ impl Renderer {
         }
 
         if state.accounts_open {
-            let dr = rect(20.0, 62.0, 236.0, 72.0);
-            if inside(x, y, rect(dr.left + 8.0, dr.top + 10.0, dr.right - dr.left - 16.0, 52.0)) {
+            let acc_count = state.accounts.accounts.len();
+            let dh = 64.0 + acc_count as f32 * 40.0;
+            let dr = rect(20.0, 62.0, 250.0, dh);
+            for i in 0..acc_count {
+                let ry = dr.top + 8.0 + i as f32 * 40.0;
+                if inside(x, y, rect(dr.right - 34.0, ry + 6.0, 22.0, 22.0)) {
+                    return Hit::AccountsRemove(i);
+                }
+                if inside(x, y, rect(dr.left + 8.0, ry, dr.right - dr.left - 16.0, 34.0)) {
+                    return Hit::AccountsSelect(i);
+                }
+            }
+            let add_y = dr.top + 8.0 + acc_count as f32 * 40.0;
+            if inside(x, y, rect(dr.left + 8.0, add_y, dr.right - dr.left - 16.0, 46.0)) {
                 return Hit::AccountsAddMs;
             }
-            if !inside(x, y, rect(20.0, 18.0, 96.0, 36.0)) && !inside(x, y, dr) {
+            if !inside(x, y, rect(20.0, 18.0, 152.0, 36.0)) && !inside(x, y, dr) {
                 return Hit::ModalClose;
             }
         }
@@ -466,7 +497,8 @@ impl Renderer {
             }
         }
 
-        if inside(x, y, rect(20.0, 18.0, 98.0, 36.0)) {
+        let acc_w = if state.accounts.active().is_some() { 150.0 } else { 98.0 };
+        if inside(x, y, rect(20.0, 18.0, acc_w, 36.0)) {
             return Hit::Accounts;
         }
         let close_x = w - 56.0;
@@ -773,20 +805,15 @@ impl Renderer {
             rt.Clear(Some(&color(colors::BG_BASE, 1.0)));
         }
 
-        if let Some(b) = brush(colors::SECONDARY, 0.11) {
-            unsafe { rt.FillRectangle(&rect(0.0, 0.0, w, 140.0), &b) };
-        }
-        if let Some(b) = brush(colors::BG_BASE, 0.65) {
-            unsafe { rt.FillRectangle(&rect(0.0, 68.0, w, 72.0), &b) };
-        }
-
-        let acc_rr = rrect(20.0, 18.0, 98.0, 36.0, 8.0);
+        let acc_label = state.accounts.active().map(|a| a.username.as_str()).unwrap_or("Sign In");
+        let acc_w = if state.accounts.active().is_some() { 150.0 } else { 98.0 };
+        let acc_rr = rrect(20.0, 18.0, acc_w, 36.0, 8.0);
         fill_rr(acc_rr, if state.hover == Hit::Accounts || state.accounts_open { colors::BG_HOVER } else { colors::BG_ELEVATED }, 1.0);
         stroke_rr(acc_rr, colors::BORDER_STRONG, 1.0, 1.0);
         if let Some(b) = brush(colors::TEXT_PRIMARY, 1.0) {
             icons::draw_user(&rt, &b, 38.0, 36.0);
         }
-        text("Sign In", &self.fmt_btn, rect(48.0, 18.0, 62.0, 36.0), colors::TEXT_PRIMARY, 1.0);
+        text(acc_label, &self.fmt_btn, rect(48.0, 18.0, acc_w - 36.0, 36.0), colors::TEXT_PRIMARY, 1.0);
 
         let cx = w * 0.5;
         let nav_tab = |label: &str, x: f32, tw: f32, tab: Tab, hit: Hit| {
@@ -846,7 +873,13 @@ impl Renderer {
                     let dx = (hx + hw - 56.0).floor() + 0.5;
                     unsafe { rt.DrawLine(D2D_POINT_2F { x: dx, y: hy + 14.0 }, D2D_POINT_2F { x: dx, y: hy + hh - 14.0 }, &div, 1.0, None) };
                 }
-                let lbl = format!("LAUNCH {}", state.settings.selected_version);
+                let lbl = if state.game_running {
+                    format!("RUNNING {}", state.settings.selected_version)
+                } else if state.accounts.active().is_some() {
+                    format!("LAUNCH {}", state.settings.selected_version)
+                } else {
+                    "! SIGN IN".to_string()
+                };
                 text(&lbl, &self.fmt_hero, rect(hx + 12.0, hy, hw - 68.0, hh), 0xffffff, 1.0);
                 if let Some(b) = brush(0xffffff, 1.0) {
                     icons::draw_chevron_down(&rt, &b, hx + hw - 28.0, hy + hh * 0.5, 6.0);
@@ -858,7 +891,7 @@ impl Renderer {
                 if let Some(b) = brush(colors::TEXT_MUTED, 1.0) {
                     icons::draw_cube(&rt, &b, 42.0, 234.0, 7.5);
                 }
-                text("Launch game to view details.", &self.fmt_body_bold, rect(62.0, 212.0, w - 130.0, 44.0), colors::TEXT_PRIMARY, 1.0);
+                text(&state.status_text, &self.fmt_body_bold, rect(62.0, 212.0, w - 130.0, 44.0), colors::TEXT_PRIMARY, 1.0);
                 if let Some(b) = brush(if state.hover == Hit::GearShortcut { colors::TEXT_PRIMARY } else { colors::TEXT_MUTED }, 1.0) {
                     icons::draw_gear(&rt, &b, w - 42.0, 234.0, 7.5);
                 }
@@ -873,7 +906,7 @@ impl Renderer {
                 text(&format!("Launcher v{}", version::APP_VERSION), &self.fmt_title, rect(42.0, 294.0, w - 220.0, 34.0), colors::TEXT_PRIMARY, 1.0);
                 text("25 DEC 2026", &self.fmt_small_right, rect(w - 190.0, 294.0, 148.0, 28.0), colors::TEXT_MUTED, 1.0);
                 text(
-                    "Welcome to com!\n\nThis build includes the full Phase 2 launcher interface: accounts modal, servers manager, complete Game/Launcher/Reset settings with persistence, live system info, and razor-sharp icons and logos.\n\nClick the arrow on the launch button to switch between 1.8.9 and 1.7.10.",
+                    "Welcome to Com!\n\nThis build includes the full Com Client launcher: Microsoft OAuth2 device code login with DPAPI storage, live server ping and servers.dat sync, managed Java 8, Mojang 1.7.10/1.8.9 downloads, Discord Rich Presence, and silent GitHub tag auto-updates.\n\nClick the arrow on the launch button to switch between 1.8.9 and 1.7.10.",
                     &self.fmt_body,
                     rect(42.0, 342.0, w - 84.0, 130.0),
                     0xd7dce6,
@@ -896,7 +929,7 @@ impl Renderer {
                 fill_rr(rf_rr, if state.hover == Hit::SrvRefresh { colors::BG_HOVER } else { colors::BG_ELEVATED }, 1.0);
                 stroke_rr(rf_rr, colors::BORDER_STRONG, 1.0, 1.0);
                 if let Some(b) = brush(colors::TEXT_PRIMARY, 1.0) {
-                    icons::draw_refresh(&rt, &b, refresh_x + 17.0, 103.0, 6.2);
+                    icons::draw_refresh(&rt, &self.d2d, &b, refresh_x + 17.0, 103.0, 6.5);
                 }
 
                 if state.servers.is_empty() {
@@ -904,7 +937,7 @@ impl Renderer {
                     fill_rr(empty, colors::BG_SURFACE, 1.0);
                     stroke_rr(empty, colors::BORDER, 1.0, 1.0);
                     text("No servers saved yet.", &self.fmt_body_bold, rect(42.0, 168.0, 300.0, 26.0), colors::TEXT_PRIMARY, 1.0);
-                    text("Type a server address above and click + Add to save it to %APPDATA%\\com-client\\config\\servers.json.", &self.fmt_body, rect(42.0, 198.0, w - 84.0, 40.0), colors::TEXT_MUTED, 1.0);
+                    text("Type a server address above and click + Add to save it to %APPDATA%\\Com-Client\\config\\servers.json.", &self.fmt_body, rect(42.0, 198.0, w - 84.0, 40.0), colors::TEXT_MUTED, 1.0);
                 } else {
                     let card_w = (w - 40.0 - 16.0 * 2.0) / 3.0;
                     for (i, srv) in state.servers.iter().enumerate() {
@@ -971,7 +1004,7 @@ impl Renderer {
                 }
 
                 unsafe {
-                    rt.PushAxisAlignedClip(&rect(0.0, 130.0, w, footer_y), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                    rt.PushAxisAlignedClip(&rect(0.0, 130.0, w, (footer_y - 130.0).max(1.0)), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 }
                 let sc = state.scroll_settings;
                 match state.settings_sub {
@@ -1034,7 +1067,7 @@ impl Renderer {
                         };
                         draw_row3(144.0, "On Game Launch", "Which action should we do upon launch?", ["Keep Open", "Minimize", "Hide"], state.settings.on_game_launch, Hit::SetOnLaunch);
                         draw_row3(208.0, "On Game Close", "Which action when you close your game?", ["Keep State", "Restore", "Close"], state.settings.on_game_close, Hit::SetOnClose);
-                        draw_row3(272.0, "Discord Rich Presence", "Show your com activity on Discord.", ["Enabled", "Hidden", "Disabled"], state.settings.discord_rpc, Hit::SetDiscord);
+                        draw_row3(272.0, "Discord Rich Presence", "Show your Com activity on Discord.", ["Enabled", "Hidden", "Disabled"], state.settings.discord_rpc, Hit::SetDiscord);
 
                         let dir_row = |y: f32, title: &str, desc: &str, val: &str, open_hit: Hit, reset_hit: Hit| {
                             text(title, &self.fmt_section, rect(20.0, y - sc, 260.0, 22.0), colors::TEXT_PRIMARY, 1.0);
@@ -1050,10 +1083,10 @@ impl Renderer {
                             fill_rr(rrr, if state.hover == reset_hit { colors::BG_HOVER } else { colors::BG_ELEVATED }, 1.0);
                             stroke_rr(rrr, colors::BORDER_STRONG, 1.0, 1.0);
                             if let Some(b) = brush(colors::TEXT_MUTED, 1.0) {
-                                icons::draw_reset_arrow(&rt, &b, 656.0, y + 19.0 - sc, 5.8);
+                                icons::draw_reset_arrow(&rt, &self.d2d, &b, 656.0, y + 19.0 - sc, 5.8);
                             }
                         };
-                        dir_row(336.0, "Game Directory", "Isolated Minecraft folder for com.", &state.settings.game_dir, Hit::SetGameDirOpen, Hit::SetGameDirReset);
+                        dir_row(336.0, "Game Directory", "Isolated Minecraft folder for Com.", &state.settings.game_dir, Hit::SetGameDirOpen, Hit::SetGameDirReset);
                         dir_row(400.0, "Downloads Directory", "Folder for downloaded assets.", &state.settings.downloads_dir, Hit::SetDownloadsDirOpen, Hit::SetDownloadsDirReset);
 
                         if state.settings.show_advanced {
@@ -1099,6 +1132,15 @@ impl Renderer {
                     }
                 }
                 unsafe { rt.PopAxisAlignedClip() };
+                let max_sc = state.max_scroll_settings();
+                if max_sc > 0.0 {
+                    let track_top = 136.0;
+                    let track_h = footer_y - track_top - 8.0;
+                    let thumb_h = (track_h * (track_h / (track_h + max_sc))).max(36.0);
+                    let frac = (state.scroll_settings / max_sc).clamp(0.0, 1.0);
+                    let thumb_y = track_top + frac * (track_h - thumb_h);
+                    fill_rr(rrect(w - 8.0, thumb_y, 4.0, thumb_h, 2.0), colors::BORDER_STRONG, 0.9);
+                }
 
                 if state.presets_open && state.settings_sub == SettingsSub::Game {
                     let px = w - 122.0;
@@ -1119,7 +1161,7 @@ impl Renderer {
                 let left_w = w - 320.0;
                 text("About", &self.fmt_title, rect(20.0, 82.0, 200.0, 38.0), colors::TEXT_PRIMARY, 1.0);
                 text(
-                    "com is a clean native Windows launcher for Minecraft Java Edition 1.7.10 and 1.8.9. All game files stay isolated in %APPDATA%\\com-client, and updates arrive automatically from GitHub Releases tags.",
+                    "Com is a clean native Windows launcher for Minecraft Java Edition 1.7.10 and 1.8.9. All game files stay isolated in %APPDATA%\\Com-Client, and updates arrive automatically from GitHub Releases tags.",
                     &self.fmt_body,
                     rect(20.0, 124.0, left_w, 52.0),
                     colors::TEXT_MUTED,
@@ -1185,13 +1227,30 @@ impl Renderer {
         text(version::FOOTER_DISCLAIMER, &self.fmt_small_right, rect(w - 380.0, footer_y, 360.0, 38.0), colors::TEXT_DIM, 1.0);
 
         if state.accounts_open {
-            let dr = rect(20.0, 62.0, 236.0, 72.0);
+            let acc_count = state.accounts.accounts.len();
+            let dh = 64.0 + acc_count as f32 * 40.0;
+            let dr = rect(20.0, 62.0, 250.0, dh);
             fill_rr(rrect(dr.left, dr.top, dr.right - dr.left, dr.bottom - dr.top, 10.0), colors::BG_SURFACE, 1.0);
             stroke_rr(rrect(dr.left, dr.top, dr.right - dr.left, dr.bottom - dr.top, 10.0), colors::BORDER_STRONG, 1.0, 1.0);
-            let row_rr = rrect(dr.left + 8.0, dr.top + 10.0, dr.right - dr.left - 16.0, 52.0, 8.0);
+            for (i, acc) in state.accounts.accounts.iter().enumerate() {
+                let ry = dr.top + 8.0 + i as f32 * 40.0;
+                let active = state.accounts.selected == Some(i);
+                let hov = state.hover == Hit::AccountsSelect(i) || state.hover == Hit::AccountsRemove(i);
+                let bg = if active { colors::SECONDARY } else if hov { colors::BG_HOVER } else { colors::BG_ELEVATED };
+                fill_rr(rrect(dr.left + 8.0, ry, dr.right - dr.left - 16.0, 34.0, 7.0), bg, if active { 0.35 } else { 1.0 });
+                if let Some(b) = brush(if active { colors::HIGHLIGHT } else { colors::TEXT_PRIMARY }, 1.0) {
+                    icons::draw_user(&rt, &b, dr.left + 26.0, ry + 17.0);
+                }
+                text(&acc.username, &self.fmt_btn_left, rect(dr.left + 44.0, ry, dr.right - dr.left - 84.0, 34.0), if active { colors::HIGHLIGHT } else { colors::TEXT_PRIMARY }, 1.0);
+                if let Some(b) = brush(colors::TEXT_MUTED, 1.0) {
+                    icons::draw_close(&rt, &b, dr.right - 23.0, ry + 17.0, 3.6);
+                }
+            }
+            let add_y = dr.top + 8.0 + acc_count as f32 * 40.0;
+            let row_rr = rrect(dr.left + 8.0, add_y, dr.right - dr.left - 16.0, 46.0, 8.0);
             fill_rr(row_rr, if state.hover == Hit::AccountsAddMs { colors::BG_HOVER } else { colors::BG_ELEVATED }, 1.0);
-            icons::draw_ms_logo(&rt, dr.left + 22.0, dr.top + 27.0, 18.0);
-            text("Add a Microsoft Account", &self.fmt_btn_left, rect(dr.left + 50.0, dr.top + 10.0, 174.0, 52.0), colors::TEXT_PRIMARY, 1.0);
+            icons::draw_ms_logo(&rt, dr.left + 22.0, add_y + 14.0, 18.0);
+            text("Add a Microsoft Account", &self.fmt_btn_left, rect(dr.left + 50.0, add_y, 184.0, 46.0), colors::TEXT_PRIMARY, 1.0);
         }
 
         if state.ms_modal_open {
@@ -1207,28 +1266,48 @@ impl Renderer {
             }
             text("Sign in with Microsoft", &self.fmt_hero, rect(mx + 20.0, my + 24.0, 320.0, 34.0), colors::TEXT_PRIMARY, 1.0);
             fill_rr(rrect(mx + 108.0, my + 74.0, 144.0, 144.0, 8.0), 0xffffff, 1.0);
-            if let Some(b) = brush(0x111318, 1.0) {
-                for r in 0..9 {
-                    for c in 0..9 {
-                        let corner = (r < 3 && c < 3) || (r < 3 && c > 5) || (r > 5 && c < 3);
-                        let inner = (r == 1 && c == 1) || (r == 1 && c == 7) || (r == 7 && c == 1);
-                        let pat = ((r * 7 + c * 11) % 3 == 0) && !corner;
-                        if (corner && !inner) || pat {
-                            let qx = mx + 122.0 + c as f32 * 13.0;
-                            let qy = my + 88.0 + r as f32 * 13.0;
-                            unsafe { rt.FillRectangle(&rect(qx, qy, 11.0, 11.0), &b) };
+            if !state.ms_code.is_empty() {
+                if let Ok(qr) = qrcode::QrCode::new(format!("{}?otc={}", state.ms_uri, state.ms_code).as_bytes()) {
+                    let dim_n = qr.width() as usize;
+                    let cell = 128.0 / dim_n as f32;
+                    let ox = mx + 116.0;
+                    let oy = my + 82.0;
+                    if let Some(b) = brush(0x111318, 1.0) {
+                        let mods = qr.to_colors();
+                        for r in 0..dim_n {
+                            for c in 0..dim_n {
+                                if mods[r * dim_n + c] == qrcode::Color::Dark {
+                                    unsafe {
+                                        rt.FillRectangle(&rect(ox + c as f32 * cell, oy + r as f32 * cell, cell + 0.15, cell + 0.15), &b);
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-            text("PHASE-3", &self.fmt_code, rect(mx + 92.0, my + 236.0, 134.0, 34.0), colors::TEXT_PRIMARY, 1.0);
+            let code_shown = if !state.ms_error.is_empty() {
+                "ERROR".to_string()
+            } else if state.ms_loading || state.ms_code.is_empty() {
+                "...".to_string()
+            } else {
+                state.ms_code.clone()
+            };
+            text(&code_shown, &self.fmt_code, rect(mx + 76.0, my + 236.0, 160.0, 34.0), colors::TEXT_PRIMARY, 1.0);
             if let Some(b) = brush(if state.hover == Hit::ModalCopyCode { colors::HIGHLIGHT } else { colors::TEXT_MUTED }, 1.0) {
                 icons::draw_copy(&rt, &b, mx + 236.0, my + 246.0);
             }
+            let mm = state.ms_expires_left / 60;
+            let ss = state.ms_expires_left % 60;
             fill_rr(rrect(mx + 122.0, my + 276.0, 116.0, 22.0, 11.0), colors::BG_ELEVATED, 1.0);
-            text("Expires in 15:00", &self.fmt_small_center, rect(mx + 122.0, my + 276.0, 116.0, 22.0), colors::TEXT_MUTED, 1.0);
-            text("Open https://www.microsoft.com/link", &self.fmt_small_center, rect(mx + 24.0, my + 306.0, 312.0, 20.0), colors::HIGHLIGHT, 1.0);
-            text("Live Microsoft OAuth2 device code login will be wired in Phase 3.", &self.fmt_body_center, rect(mx + 28.0, my + 332.0, 304.0, 34.0), colors::TEXT_DIM, 1.0);
+            text(&format!("Expires in {:02}:{:02}", mm, ss), &self.fmt_small_center, rect(mx + 122.0, my + 276.0, 116.0, 22.0), colors::TEXT_MUTED, 1.0);
+            text(&format!("Open {}", state.ms_uri), &self.fmt_small_center, rect(mx + 24.0, my + 306.0, 312.0, 20.0), colors::HIGHLIGHT, 1.0);
+            let foot_msg = if !state.ms_error.is_empty() {
+                state.ms_error.as_str()
+            } else {
+                "Scan the QR code or enter the code above in your browser."
+            };
+            text(foot_msg, &self.fmt_body_center, rect(mx + 24.0, my + 330.0, 312.0, 38.0), colors::TEXT_DIM, 1.0);
         }
 
         if let Some(t) = &state.toast {

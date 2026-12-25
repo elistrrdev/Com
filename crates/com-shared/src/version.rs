@@ -1,20 +1,22 @@
-pub const APP_NAME: &str = "com";
-pub const APP_DISPLAY_NAME: &str = "com";
-pub const APP_FULL_NAME: &str = "com client";
+pub const APP_NAME: &str = "Com";
+pub const APP_DISPLAY_NAME: &str = "Com";
+pub const APP_FULL_NAME: &str = "Com Client";
 pub const APP_VERSION: &str = "2026-12-25";
 pub const PUBLISHER: &str = "elistrrdev";
-pub const REPO_URL: &str = "https://github.com/elistrrdev/com";
-pub const RELEASES_URL: &str = "https://github.com/elistrrdev/com/releases";
-pub const RELEASES_API_URL: &str = "https://api.github.com/repos/elistrrdev/com/releases";
-pub const LICENSE_RAW_URL: &str = "https://raw.githubusercontent.com/elistrrdev/com/main/LICENSE";
-pub const INSTALL_DIR_NAME: &str = "com-client";
-pub const EXE_NAME: &str = "com.exe";
+pub const REPO_URL: &str = "https://github.com/elistrrdev/Com";
+pub const RELEASES_URL: &str = "https://github.com/elistrrdev/Com/releases";
+pub const RELEASES_API_URL: &str = "https://api.github.com/repos/elistrrdev/Com/releases";
+pub const LICENSE_RAW_URL: &str = "https://raw.githubusercontent.com/elistrrdev/Com/main/LICENSE";
+pub const INSTALL_DIR_NAME: &str = "Com-Client";
+pub const EXE_NAME: &str = "Com.exe";
 pub const UNINSTALL_EXE_NAME: &str = "uninstall.exe";
-pub const INSTALLER_NAME: &str = "com-Installer.exe";
-pub const APP_REG_KEY: &str = "SOFTWARE\\com-client";
-pub const UNINSTALL_REG_KEY: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\com-client";
-pub const SINGLE_INSTANCE_MUTEX: &str = "Local\\comClientSingleInstance";
+pub const INSTALLER_NAME: &str = "Com-Installer.exe";
+pub const APP_REG_KEY: &str = "SOFTWARE\\Com-Client";
+pub const UNINSTALL_REG_KEY: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Com-Client";
+pub const SINGLE_INSTANCE_MUTEX: &str = "Local\\ComClientSingleInstance";
 pub const FOOTER_DISCLAIMER: &str = "Not affiliated with Mojang Studios or Microsoft.";
+pub const DEFAULT_MS_CLIENT_ID: &str = "00000000402b5328";
+pub const DISCORD_CLIENT_ID: &str = "1340000000000000000";
 
 pub fn parse_release_version(tag: &str) -> Option<(u32, u32, u32, u32)> {
     let trimmed = tag.trim().trim_start_matches(['v', 'V']);

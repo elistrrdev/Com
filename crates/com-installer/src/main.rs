@@ -117,9 +117,9 @@ const K_BAND: i32 = 339;
 const K_HEADER: i32 = 58;
 const K_WATERMARK: i32 = 164;
 
-const WINDOW_CLASS: &str = "comSetupWindow";
-const CHECK_CLASS: &str = "comSetupCheck";
-const TITLE: &str = "com Setup";
+const WINDOW_CLASS: &str = "ComSetupWindow";
+const CHECK_CLASS: &str = "ComSetupCheck";
+const TITLE: &str = "Com Setup";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -600,10 +600,34 @@ fn make_watermark(w: i32, h: i32) -> HBITMAP {
         let icon_size = w * 2 / 3;
         let icon_x = (w - icon_size) / 2;
         let icon_y = h / 2 - icon_size;
-        let mid_t = ((icon_y + icon_size / 2).max(0) as f32) / h as f32;
-        let mid_bg = rgb((14.0 + 18.0 * mid_t) as u8, (18.0 + 28.0 * mid_t) as u8, (26.0 + 52.0 * mid_t) as u8);
         if let Some(bgra) = image_scale::decode_png_bgra_sized(LOGO_PNG, icon_size as u32, icon_size as u32) {
-            blit_bgra_premul(dc, icon_x, icon_y, icon_size, icon_size, &bgra, mid_bg);
+            if !bits.is_null() {
+                let dst = std::slice::from_raw_parts_mut(bits as *mut u8, (w * h * 4) as usize);
+                let isz = icon_size as usize;
+                for sy in 0..isz {
+                    let dy = icon_y + sy as i32;
+                    if dy < 0 || dy >= h {
+                        continue;
+                    }
+                    for sx in 0..isz {
+                        let dx = icon_x + sx as i32;
+                        if dx < 0 || dx >= w {
+                            continue;
+                        }
+                        let si = (sy * isz + sx) * 4;
+                        let di = ((dy * w + dx) * 4) as usize;
+                        let sb = bgra[si] as u32;
+                        let sg = bgra[si + 1] as u32;
+                        let sr = bgra[si + 2] as u32;
+                        let sa = bgra[si + 3] as u32;
+                        let inv = 255 - sa;
+                        dst[di] = (sb + (dst[di] as u32 * inv + 127) / 255).min(255) as u8;
+                        dst[di + 1] = (sg + (dst[di + 1] as u32 * inv + 127) / 255).min(255) as u8;
+                        dst[di + 2] = (sr + (dst[di + 2] as u32 * inv + 127) / 255).min(255) as u8;
+                        dst[di + 3] = 255;
+                    }
+                }
+            }
         }
 
         let height = -(h * 9 / 100);
@@ -654,11 +678,11 @@ fn default_dir() -> String {
 }
 
 fn start_menu_shortcut() -> String {
-    format!("{}\\com.lnk", known_folder(&FOLDERID_CommonPrograms))
+    format!("{}\\Com.lnk", known_folder(&FOLDERID_CommonPrograms))
 }
 
 fn desktop_shortcut() -> String {
-    format!("{}\\com.lnk", known_folder(&FOLDERID_PublicDesktop))
+    format!("{}\\Com.lnk", known_folder(&FOLDERID_PublicDesktop))
 }
 
 fn normalize_crlf_utf8(s: &str) -> String {
@@ -727,7 +751,7 @@ fn close_com(owner: HWND, update_mode: bool, update_pid: u32) -> bool {
             }
         } else if msgbox(
             owner,
-            "com is currently running.\n\nClick OK to close com and continue, or Cancel to stop.",
+            "Com is currently running.\n\nClick OK to close Com and continue, or Cancel to stop.",
             TITLE,
             MB_OKCANCEL.0 | MB_ICONWARNING.0,
         ) != IDOK.0
@@ -824,7 +848,7 @@ fn delete_self_soon(path: &str) {
 fn spawn_license_fetch(hwnd: HWND) {
     let hwnd_val = hwnd.0 as isize;
     thread::spawn(move || {
-        let res = http::fetch_https_text("raw.githubusercontent.com", "/elistrrdev/com/main/LICENSE");
+        let res = http::fetch_https_text("raw.githubusercontent.com", "/elistrrdev/Com/main/LICENSE");
         let raw = Box::into_raw(Box::new(res));
         unsafe {
             let _ = PostMessageW(HWND(hwnd_val as *mut _), WM_LICENSE_DONE, WPARAM(0), LPARAM(raw as isize));
@@ -852,9 +876,9 @@ fn spawn_install(hwnd: HWND, dir: String, start_menu: bool, desktop: bool, updat
         let hwnd = HWND(hwnd_val as *mut _);
         unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
 
-        post_status(hwnd, if update_mode { "Waiting for com to close..." } else { "Checking for a running com..." }.to_string(), 5);
+        post_status(hwnd, if update_mode { "Waiting for Com to close..." } else { "Checking for a running Com..." }.to_string(), 5);
         if !close_com(hwnd, update_mode, update_pid) {
-            post_done(hwnd, false, "Setup was cancelled because com is still running.".to_string());
+            post_done(hwnd, false, "Setup was cancelled because Com is still running.".to_string());
             unsafe { CoUninitialize() };
             return;
         }
@@ -862,7 +886,7 @@ fn spawn_install(hwnd: HWND, dir: String, start_menu: bool, desktop: bool, updat
         let mut lic = license_text;
         if lic.is_empty() {
             post_status(hwnd, "Fetching latest LICENSE from GitHub...".to_string(), 10);
-            match http::fetch_https_text("raw.githubusercontent.com", "/elistrrdev/com/main/LICENSE") {
+            match http::fetch_https_text("raw.githubusercontent.com", "/elistrrdev/Com/main/LICENSE") {
                 Ok(text) => lic = text,
                 Err(e) => {
                     post_done(hwnd, false, format!("Could not fetch LICENSE from GitHub:\n{}", e));
@@ -936,7 +960,7 @@ fn spawn_install(hwnd: HWND, dir: String, start_menu: bool, desktop: bool, updat
             let _ = fs::remove_file(&dk);
         }
 
-        post_status(hwnd, "Register com in Apps and Features".to_string(), 92);
+        post_status(hwnd, "Register Com in Apps and Features".to_string(), 92);
         unsafe {
             let mut key = HKEY::default();
             let uk = wide(version::UNINSTALL_REG_KEY);
@@ -1060,7 +1084,7 @@ fn paint(st: &State, dc: HDC) {
                 st.title_font,
                 st.theme.text,
                 r(dpi, 176, 16, 312, 50),
-                &format!("Welcome to com {} Setup", version::APP_VERSION),
+                &format!("Welcome to Com {} Setup", version::APP_VERSION),
                 DT_WORDBREAK.0,
             );
             draw_text(
@@ -1069,8 +1093,8 @@ fn paint(st: &State, dc: HDC) {
                 st.theme.text,
                 r(dpi, 176, 70, 312, 250),
                 &format!(
-                    "This wizard will guide you through the installation of com {}.\r\n\r\n\
-                     com is a Minecraft Java Edition 1.7.10 and 1.8.9 launcher that keeps everything organized in %APPDATA%\\com-client.\r\n\r\n\
+                    "This wizard will guide you through the installation of Com {}.\r\n\r\n\
+                     Com is a Minecraft Java Edition 1.7.10 and 1.8.9 launcher that keeps everything organized in %APPDATA%\\Com-Client.\r\n\r\n\
                      Setup requires an internet connection to fetch the latest license from GitHub.\r\n\r\n\
                      Click Next to continue.",
                     version::APP_VERSION
@@ -1083,7 +1107,7 @@ fn paint(st: &State, dc: HDC) {
                 st.title_font,
                 st.theme.text,
                 r(dpi, 176, 16, 312, 50),
-                &format!("Completing com {} Setup", version::APP_VERSION),
+                &format!("Completing Com {} Setup", version::APP_VERSION),
                 DT_WORDBREAK.0,
             );
             draw_text(
@@ -1091,7 +1115,7 @@ fn paint(st: &State, dc: HDC) {
                 st.body_font,
                 st.theme.text,
                 r(dpi, 176, 70, 312, 120),
-                &format!("com {} has been installed on your computer.\r\n\r\nClick Finish to close Setup.", version::APP_VERSION),
+                &format!("Com {} has been installed on your computer.\r\n\r\nClick Finish to close Setup.", version::APP_VERSION),
                 DT_WORDBREAK.0,
             );
         }
@@ -1101,11 +1125,11 @@ fn paint(st: &State, dc: HDC) {
         hline(dc, 0, client.right, s(dpi, K_HEADER) + 1, st.theme.line_light);
 
         let (title, sub) = match st.page {
-            Page::License => ("License Agreement", format!("Latest license from GitHub for com {}.", version::APP_VERSION)),
-            Page::Location => ("Choose Install Location", format!("Choose the folder in which to install com {}.", version::APP_VERSION)),
+            Page::License => ("License Agreement", format!("Latest license from GitHub for Com {}.", version::APP_VERSION)),
+            Page::Location => ("Choose Install Location", format!("Choose the folder in which to install Com {}.", version::APP_VERSION)),
             Page::Options => ("Choose Additional Tasks", "Which additional tasks should be performed?".to_string()),
-            Page::Install if st.update_mode => ("Updating", format!("Please wait while com is updated to {}.", version::APP_VERSION)),
-            Page::Install => ("Installing", format!("Please wait while com {} is being installed.", version::APP_VERSION)),
+            Page::Install if st.update_mode => ("Updating", format!("Please wait while Com is updated to {}.", version::APP_VERSION)),
+            Page::Install => ("Installing", format!("Please wait while Com {} is being installed.", version::APP_VERSION)),
             _ => ("", String::new()),
         };
         draw_text(dc, st.bold_font, st.theme.text, r(dpi, 20, 11, 400, 18), title, DT_SINGLELINE.0);
@@ -1134,7 +1158,7 @@ fn paint(st: &State, dc: HDC) {
                     st.body_font,
                     st.theme.text,
                     r(dpi, 36, 70, 428, 50),
-                    "Setup will install com in the following folder. To install in a different folder, click Browse and select another folder. Click Next to continue.",
+                    "Setup will install Com in the following folder. To install in a different folder, click Browse and select another folder. Click Next to continue.",
                     DT_WORDBREAK.0,
                 );
                 let group = r(dpi, 36, 134, 428, 62);
@@ -1163,7 +1187,7 @@ fn paint(st: &State, dc: HDC) {
                     st.body_font,
                     st.theme.text,
                     r(dpi, 36, 70, 428, 40),
-                    "Select the additional tasks you would like Setup to perform while installing com, then click Install.",
+                    "Select the additional tasks you would like Setup to perform while installing Com, then click Install.",
                     DT_WORDBREAK.0,
                 );
             }
@@ -1309,7 +1333,7 @@ fn browse_folder(owner: HWND, path_edit: HWND) {
         if let Ok(opts) = picker.GetOptions() {
             let _ = picker.SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
         }
-        let title = wide("Select the folder to install com in");
+        let title = wide("Select the folder to install Com in");
         let _ = picker.SetTitle(PCWSTR(title.as_ptr()));
         if picker.Show(owner).is_err() {
             return;
@@ -1401,7 +1425,7 @@ fn create_controls(st: &mut State) {
 
     st.details_list = make_ctrl(st.hwnd, st.body_font, "LISTBOX", "", LBS_NOINTEGRALHEIGHT as u32 | LBS_NOSEL as u32 | WS_VSCROLL.0, WS_EX_CLIENTEDGE.0, ID_DETAILS, r(dpi, 36, 118, 428, 206));
 
-    st.launch_check = make_ctrl(st.hwnd, st.body_font, CHECK_CLASS, &format!("Launch com {}", version::APP_VERSION), WS_TABSTOP.0, 0, ID_LAUNCH, r(dpi, 176, 200, 300, 22));
+    st.launch_check = make_ctrl(st.hwnd, st.body_font, CHECK_CLASS, &format!("Launch Com {}", version::APP_VERSION), WS_TABSTOP.0, 0, ID_LAUNCH, r(dpi, 176, 200, 300, 22));
     unsafe { let _ = SendMessageW(st.launch_check, BM_SETCHECK, WPARAM(1), LPARAM(0)); }
 
     st.back_button = make_ctrl(st.hwnd, st.body_font, "BUTTON", "< &Back", BS_PUSHBUTTON as u32 | WS_TABSTOP.0 | WS_VISIBLE.0, 0, ID_BACK, r(dpi, 257, 351, 75, 23));
@@ -1430,7 +1454,7 @@ fn on_command(id: i32, code: u16) {
                     let n = unsafe { GetWindowTextW(st.path_edit, &mut buf) } as usize;
                     let dir = String::from_utf16_lossy(&buf[..n]).trim_end_matches(['\\', ' ']).to_string();
                     if dir.len() < 3 || !Path::new(&dir).is_absolute() || dir.contains(['*', '?', '"', '<', '>', '|']) || Path::new(&dir).parent().is_none() {
-                        msgbox(st.hwnd, "Please choose a valid folder to install com in.", TITLE, MB_OK.0 | MB_ICONWARNING.0);
+                        msgbox(st.hwnd, "Please choose a valid folder to install Com in.", TITLE, MB_OK.0 | MB_ICONWARNING.0);
                         return;
                     }
                     st.install_dir = dir;
@@ -1478,7 +1502,7 @@ fn on_command(id: i32, code: u16) {
                 if launch {
                     launch_com(&dir);
                 }
-            } else if st.failed || msgbox(st.hwnd, "Are you sure you want to quit com Setup?", TITLE, MB_YESNO.0 | MB_ICONQUESTION.0) == IDYES.0 {
+            } else if st.failed || msgbox(st.hwnd, "Are you sure you want to quit Com Setup?", TITLE, MB_YESNO.0 | MB_ICONQUESTION.0) == IDYES.0 {
                 let relaunch = st.update_mode && Path::new(&format!("{}\\{}", st.install_dir, version::EXE_NAME)).exists();
                 let dir = st.install_dir.clone();
                 unsafe { let _ = DestroyWindow(st.hwnd); }
@@ -1704,7 +1728,7 @@ fn create_fonts(dpi: i32) -> (HFONT, HFONT, HFONT) {
 }
 
 fn run_uninstaller(dir: &str) -> i32 {
-    if msgbox(HWND::default(), "Are you sure you want to completely remove com and all of its components?", "com Uninstall", MB_YESNO.0 | MB_ICONQUESTION.0) != IDYES.0 {
+    if msgbox(HWND::default(), "Are you sure you want to completely remove Com and all of its components?", "Com Uninstall", MB_YESNO.0 | MB_ICONQUESTION.0) != IDYES.0 {
         return 1;
     }
     if !close_com(HWND::default(), false, 0) {
@@ -1725,15 +1749,15 @@ fn run_uninstaller(dir: &str) -> i32 {
     let data = paths::data_root();
     if data.exists() {
         let q = format!(
-            "Do you also want to remove the com user data?\n\nThis deletes saved settings, accounts, versions, worlds, and JRE in:\n{}",
+            "Do you also want to remove the Com user data?\n\nThis deletes saved settings, accounts, versions, worlds, and JRE in:\n{}",
             data.display()
         );
-        if msgbox(HWND::default(), &q, "com Uninstall", MB_YESNO.0 | MB_ICONQUESTION.0 | MB_DEFBUTTON2.0) == IDYES.0 {
+        if msgbox(HWND::default(), &q, "Com Uninstall", MB_YESNO.0 | MB_ICONQUESTION.0 | MB_DEFBUTTON2.0) == IDYES.0 {
             let _ = fs::remove_dir_all(&data);
         }
     }
     unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None); }
-    msgbox(HWND::default(), "com was successfully removed from your computer.", "com Uninstall", MB_OK.0 | MB_ICONINFORMATION.0);
+    msgbox(HWND::default(), "Com was successfully removed from your computer.", "Com Uninstall", MB_OK.0 | MB_ICONINFORMATION.0);
     0
 }
 
@@ -1743,7 +1767,7 @@ fn start_uninstall() -> i32 {
     if dir.is_empty() {
         dir = Path::new(&self_exe).parent().map(|p| p.display().to_string()).unwrap_or_default();
     }
-    let copy = env::temp_dir().join(format!("com-Uninstall-{}.exe", std::process::id()));
+    let copy = env::temp_dir().join(format!("Com-Uninstall-{}.exe", std::process::id()));
     if fs::copy(&self_exe, &copy).is_err() {
         return run_uninstaller(&dir);
     }

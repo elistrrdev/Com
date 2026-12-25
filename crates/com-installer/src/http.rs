@@ -11,7 +11,7 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 pub fn fetch_https_text(host: &str, path: &str) -> Result<String, String> {
-    let ua = wide("com-Installer");
+    let ua = wide("Com-Installer");
     let host_w = wide(host);
     let path_w = wide(path);
     let verb = wide("GET");
