@@ -1,25 +1,26 @@
 use com_shared::{colors, image_scale, version};
-use windows::core::PCWSTR;
+use windows::core::{Interface, PCWSTR};
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT, D2D_POINT_2F, D2D_RECT_F,
-    D2D_SIZE_U,
+    D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT,
+    D2D_POINT_2F, D2D_RECT_F, D2D_SIZE_U,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1CreateFactory, ID2D1Bitmap, ID2D1Factory, ID2D1HwndRenderTarget, ID2D1SolidColorBrush,
-    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
-    D2D1_BITMAP_PROPERTIES, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE,
+    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_BRUSH_PROPERTIES,
+    D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_BITMAP_PROPERTIES,
+    D2D1_BRUSH_PROPERTIES, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP,
     D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_HWND_RENDER_TARGET_PROPERTIES,
-    D2D1_PRESENT_OPTIONS_NONE, D2D1_RENDER_TARGET_PROPERTIES, D2D1_ROUNDED_RECT,
-    D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE,
+    D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_PRESENT_OPTIONS_NONE,
+    D2D1_RENDER_TARGET_PROPERTIES, D2D1_ROUNDED_RECT, D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED,
-    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
-    DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-    DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
+    DWriteCreateFactory, IDWriteFactory, IDWriteFactory5, IDWriteFontCollection,
+    IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL,
+    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_MEDIUM,
+    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL,
+    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
+    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
     DWRITE_WORD_WRAPPING_NO_WRAP,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -33,6 +34,12 @@ use crate::win::wide;
 
 const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo.png");
 const LOGO_GREY_PNG: &[u8] = include_bytes!("../../../assets/logo-grey.png");
+const WALLPAPER_PNG: &[u8] = include_bytes!("../../../assets/wallpaper/background.png");
+const RELEASE_BANNER_PNG: &[u8] = include_bytes!("../../../assets/wallpaper/releases/v2026-12-25.png");
+const FONT_DM_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/static/DMSans-Regular.ttf");
+const FONT_DM_MEDIUM: &[u8] = include_bytes!("../../../assets/fonts/static/DMSans-Medium.ttf");
+const FONT_DM_SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/static/DMSans-SemiBold.ttf");
+const FONT_DM_BOLD: &[u8] = include_bytes!("../../../assets/fonts/static/DMSans-Bold.ttf");
 
 pub const BASE_WIDTH: i32 = 960;
 pub const BASE_HEIGHT: i32 = 600;
@@ -254,8 +261,12 @@ pub struct Renderer {
     rt: Option<ID2D1HwndRenderTarget>,
     logo_src: Option<image_scale::RgbaImage>,
     logo_grey_src: Option<image_scale::RgbaImage>,
+    wall_src: Option<image_scale::RgbaImage>,
+    banner_src: Option<image_scale::RgbaImage>,
     logo_bmp: Option<ID2D1Bitmap>,
     logo_grey_bmp: Option<ID2D1Bitmap>,
+    wall_bmp: Option<ID2D1Bitmap>,
+    banner_bmp: Option<ID2D1Bitmap>,
     bmp_dpi: u32,
     fmt_nav: IDWriteTextFormat,
     fmt_btn: IDWriteTextFormat,
@@ -299,8 +310,24 @@ fn inside(x: f32, y: f32, r: D2D_RECT_F) -> bool {
     x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
 }
 
+fn build_dm_sans_collection(dwrite: &IDWriteFactory) -> Option<IDWriteFontCollection> {
+    let f5: IDWriteFactory5 = dwrite.cast().ok()?;
+    let loader = unsafe { f5.CreateInMemoryFontFileLoader().ok()? };
+    unsafe { f5.RegisterFontFileLoader(&loader).ok()? };
+    let builder = unsafe { f5.CreateFontSetBuilder().ok()? };
+    for data in [FONT_DM_REGULAR, FONT_DM_MEDIUM, FONT_DM_SEMIBOLD, FONT_DM_BOLD] {
+        if let Ok(ff) = unsafe { loader.CreateInMemoryFontFileReference(dwrite, data.as_ptr() as *const _, data.len() as u32, None) } {
+            let _ = unsafe { builder.AddFontFile(&ff) };
+        }
+    }
+    let font_set = unsafe { builder.CreateFontSet().ok()? };
+    let col1 = unsafe { f5.CreateFontCollectionFromFontSet(&font_set).ok()? };
+    col1.cast().ok()
+}
+
 fn make_format(
     dw: &IDWriteFactory,
+    collection: Option<&IDWriteFontCollection>,
     family: &str,
     size: f32,
     weight: windows::Win32::Graphics::DirectWrite::DWRITE_FONT_WEIGHT,
@@ -313,7 +340,7 @@ fn make_format(
     let fmt = unsafe {
         dw.CreateTextFormat(
             PCWSTR(fam.as_ptr()),
-            None,
+            collection,
             weight,
             DWRITE_FONT_STYLE_NORMAL,
             DWRITE_FONT_STRETCH_NORMAL,
@@ -336,25 +363,32 @@ impl Renderer {
     pub fn new() -> windows::core::Result<Self> {
         let d2d: ID2D1Factory = unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)? };
         let dwrite: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)? };
+        let col = build_dm_sans_collection(&dwrite);
+        let fam = if col.is_some() { "DM Sans" } else { "Segoe UI" };
+        let c = col.as_ref();
         Ok(Self {
-            fmt_nav: make_format(&dwrite, "Segoe UI", 12.5, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_btn: make_format(&dwrite, "Segoe UI", 12.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_btn_left: make_format(&dwrite, "Segoe UI", 12.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_hero: make_format(&dwrite, "Segoe UI", 21.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_title: make_format(&dwrite, "Segoe UI", 26.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_section: make_format(&dwrite, "Segoe UI", 14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_body: make_format(&dwrite, "Segoe UI", 12.5, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false),
-            fmt_body_bold: make_format(&dwrite, "Segoe UI", 13.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_body_center: make_format(&dwrite, "Segoe UI", 12.5, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false),
-            fmt_small: make_format(&dwrite, "Segoe UI", 11.5, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_small_right: make_format(&dwrite, "Segoe UI", 11.5, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_small_center: make_format(&dwrite, "Segoe UI", 11.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_tooltip: make_format(&dwrite, "Segoe UI", 11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
-            fmt_code: make_format(&dwrite, "Consolas", 20.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_nav: make_format(&dwrite, c, fam, 12.5, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_btn: make_format(&dwrite, c, fam, 12.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_btn_left: make_format(&dwrite, c, fam, 12.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_hero: make_format(&dwrite, c, fam, 21.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_title: make_format(&dwrite, c, fam, 26.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_section: make_format(&dwrite, c, fam, 14.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_body: make_format(&dwrite, c, fam, 12.5, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false),
+            fmt_body_bold: make_format(&dwrite, c, fam, 13.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_body_center: make_format(&dwrite, c, fam, 12.5, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false),
+            fmt_small: make_format(&dwrite, c, fam, 11.5, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_small_right: make_format(&dwrite, c, fam, 11.5, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_small_center: make_format(&dwrite, c, fam, 11.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_tooltip: make_format(&dwrite, c, fam, 11.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
+            fmt_code: make_format(&dwrite, c, fam, 20.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true),
             logo_src: image_scale::decode_png(LOGO_PNG),
             logo_grey_src: image_scale::decode_png(LOGO_GREY_PNG),
+            wall_src: image_scale::decode_png(WALLPAPER_PNG),
+            banner_src: image_scale::decode_png(RELEASE_BANNER_PNG),
             logo_bmp: None,
             logo_grey_bmp: None,
+            wall_bmp: None,
+            banner_bmp: None,
             bmp_dpi: 0,
             rt: None,
             d2d,
@@ -364,6 +398,8 @@ impl Renderer {
     pub fn discard(&mut self) {
         self.logo_bmp = None;
         self.logo_grey_bmp = None;
+        self.wall_bmp = None;
+        self.banner_bmp = None;
         self.bmp_dpi = 0;
         self.rt = None;
     }
@@ -391,6 +427,22 @@ impl Renderer {
             let bgra = image_scale::downsample_to_bgra_premul(src, foot_px, foot_px);
             self.logo_grey_bmp = unsafe {
                 rt.CreateBitmap(D2D_SIZE_U { width: foot_px, height: foot_px }, Some(bgra.as_ptr() as *const _), foot_px * 4, &props).ok()
+            };
+        }
+        if let Some(src) = &self.wall_src {
+            let ww = (BASE_WIDTH as f32 * scale).round().max(64.0) as u32;
+            let wh = ((ww as f32) * (src.height as f32 / src.width.max(1) as f32)).round().max(32.0) as u32;
+            let bgra = image_scale::downsample_to_bgra_premul(src, ww, wh);
+            self.wall_bmp = unsafe {
+                rt.CreateBitmap(D2D_SIZE_U { width: ww, height: wh }, Some(bgra.as_ptr() as *const _), ww * 4, &props).ok()
+            };
+        }
+        if let Some(src) = &self.banner_src {
+            let bw = ((BASE_WIDTH as f32 - 40.0) * scale).round().max(64.0) as u32;
+            let bh = ((bw as f32) * (src.height as f32 / src.width.max(1) as f32)).round().max(32.0) as u32;
+            let bgra = image_scale::downsample_to_bgra_premul(src, bw, bh);
+            self.banner_bmp = unsafe {
+                rt.CreateBitmap(D2D_SIZE_U { width: bw, height: bh }, Some(bgra.as_ptr() as *const _), bw * 4, &props).ok()
             };
         }
         self.bmp_dpi = dpi;
@@ -805,6 +857,30 @@ impl Renderer {
             rt.Clear(Some(&color(colors::BG_BASE, 1.0)));
         }
 
+        if let Some(wp) = &self.wall_bmp {
+            let wall_h = if state.active_tab == Tab::Home { 260.0 } else { 150.0 };
+            unsafe {
+                rt.PushAxisAlignedClip(&rect(0.0, 0.0, w, wall_h), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                let dest = rect(0.0, -90.0, w, w * (941.0 / 1672.0));
+                rt.DrawBitmap(wp, Some(&dest), 0.34, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
+                rt.PopAxisAlignedClip();
+            }
+            let stops = [
+                D2D1_GRADIENT_STOP { position: 0.0, color: color(colors::BG_BASE, 0.25) },
+                D2D1_GRADIENT_STOP { position: 0.55, color: color(colors::BG_BASE, 0.72) },
+                D2D1_GRADIENT_STOP { position: 1.0, color: color(colors::BG_BASE, 1.0) },
+            ];
+            if let Ok(sc) = unsafe { rt.CreateGradientStopCollection(&stops, windows::Win32::Graphics::Direct2D::D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) } {
+                let lgp = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                    startPoint: D2D_POINT_2F { x: 0.0, y: 0.0 },
+                    endPoint: D2D_POINT_2F { x: 0.0, y: wall_h },
+                };
+                if let Ok(gb) = unsafe { rt.CreateLinearGradientBrush(&lgp, None, &sc) } {
+                    unsafe { rt.FillRectangle(&rect(0.0, 0.0, w, wall_h + 1.0), &gb) };
+                }
+            }
+        }
+
         let acc_label = state.accounts.active().map(|a| a.username.as_str()).unwrap_or("Sign In");
         let acc_w = if state.accounts.active().is_some() { 150.0 } else { 98.0 };
         let acc_rr = rrect(20.0, 18.0, acc_w, 36.0, 8.0);
@@ -863,15 +939,90 @@ impl Renderer {
                 let hh = 72.0;
                 let hx = ((w - hw) * 0.5).round();
                 let hy = 98.0;
-                let hero_rr = rrect(hx, hy, hw, hh, 10.0);
-                fill_rr(hero_rr, if state.hover == Hit::HeroMain { colors::HIGHLIGHT } else { colors::PRIMARY }, 1.0);
-                if state.hover == Hit::HeroChevron {
-                    fill_rr(rrect(hx + hw - 56.0, hy, 56.0, hh, 10.0), colors::HIGHLIGHT, 1.0);
+                let hover_main = state.hover == Hit::HeroMain;
+                let hover_chev = state.hover == Hit::HeroChevron;
+
+                for step in (1..=10).rev() {
+                    let f = step as f32 / 10.0;
+                    let pad = f * 24.0;
+                    let rad = 10.0 + pad * 0.7;
+                    let base_a = if hover_main { 0.055 } else { 0.04 };
+                    let alpha = base_a * (1.0 - f * 0.85);
+                    fill_rr(
+                        rrect(hx - pad, hy - pad * 0.68, hw + pad * 2.0, hh + pad * 1.48, rad),
+                        colors::PRIMARY,
+                        alpha,
+                    );
                 }
-                stroke_rr(hero_rr, colors::HIGHLIGHT, 0.95, 1.2);
-                if let Some(div) = brush(colors::SECONDARY, 0.85) {
+
+                let hero_rr = rrect(hx, hy, hw, hh, 10.0);
+                let grad_top = if hover_main { 0xaec3ee } else { colors::HIGHLIGHT };
+                let grad_mid = if hover_main { 0x86abea } else { colors::PRIMARY };
+                let grad_bot = if hover_main { colors::PRIMARY } else { 0x5d82c6 };
+                let stops = [
+                    D2D1_GRADIENT_STOP { position: 0.0, color: color(grad_top, 1.0) },
+                    D2D1_GRADIENT_STOP { position: 0.52, color: color(grad_mid, 1.0) },
+                    D2D1_GRADIENT_STOP { position: 1.0, color: color(grad_bot, 1.0) },
+                ];
+                let mut drew_grad = false;
+                if let Ok(sc) = unsafe { rt.CreateGradientStopCollection(&stops, windows::Win32::Graphics::Direct2D::D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) } {
+                    let lgp = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                        startPoint: D2D_POINT_2F { x: hx, y: hy },
+                        endPoint: D2D_POINT_2F { x: hx, y: hy + hh },
+                    };
+                    if let Ok(gb) = unsafe { rt.CreateLinearGradientBrush(&lgp, None, &sc) } {
+                        unsafe { rt.FillRoundedRectangle(&hero_rr, &gb) };
+                        drew_grad = true;
+                    }
+                }
+                if !drew_grad {
+                    fill_rr(hero_rr, grad_mid, 1.0);
+                }
+
+                unsafe { rt.PushAxisAlignedClip(&rect(hx + 1.0, hy + 1.0, hw - 2.0, hh - 2.0), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
+                if let Some(b) = brush(0xffffff, 0.07) {
+                    if let Ok(geo) = unsafe { self.d2d.CreatePathGeometry() } {
+                        if let Ok(sink) = unsafe { geo.Open() } {
+                            unsafe {
+                                sink.BeginFigure(D2D_POINT_2F { x: hx - 10.0, y: hy }, windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_BEGIN_FILLED);
+                                sink.AddLine(D2D_POINT_2F { x: hx + hw * 0.58, y: hy });
+                                sink.AddLine(D2D_POINT_2F { x: hx + hw * 0.24, y: hy + hh });
+                                sink.AddLine(D2D_POINT_2F { x: hx - 10.0, y: hy + hh });
+                                sink.EndFigure(windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_END_CLOSED);
+                                let _ = sink.Close();
+                                rt.FillGeometry(&geo, &b, None);
+                            }
+                        }
+                    }
+                }
+                if let Some(bmp) = &self.logo_bmp {
+                    let sz = 58.0;
+                    let dest = rect(hx + (hw - 56.0 - sz) * 0.5 + 14.0, hy + (hh - sz) * 0.5 + 1.0, sz, sz);
+                    unsafe {
+                        rt.DrawBitmap(bmp, Some(&dest), 0.14, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
+                    }
+                }
+                if hover_chev {
+                    fill_rr(rrect(hx + hw - 56.0, hy, 56.0, hh, 8.0), 0xffffff, 0.16);
+                }
+                if let Some(b) = brush(0xffffff, 0.42) {
+                    let ty = hy + 1.5;
+                    unsafe {
+                        rt.DrawLine(D2D_POINT_2F { x: hx + 10.0, y: ty }, D2D_POINT_2F { x: hx + hw - 10.0, y: ty }, &b, 1.2, None);
+                    }
+                }
+                if let Some(b) = brush(0x0b1629, 0.25) {
+                    let by = hy + hh - 1.5;
+                    unsafe {
+                        rt.DrawLine(D2D_POINT_2F { x: hx + 10.0, y: by }, D2D_POINT_2F { x: hx + hw - 10.0, y: by }, &b, 1.5, None);
+                    }
+                }
+                unsafe { rt.PopAxisAlignedClip() };
+
+                stroke_rr(hero_rr, 0xbcd0f4, 0.85, 1.2);
+                if let Some(div) = brush(0xffffff, 0.24) {
                     let dx = (hx + hw - 56.0).floor() + 0.5;
-                    unsafe { rt.DrawLine(D2D_POINT_2F { x: dx, y: hy + 14.0 }, D2D_POINT_2F { x: dx, y: hy + hh - 14.0 }, &div, 1.0, None) };
+                    unsafe { rt.DrawLine(D2D_POINT_2F { x: dx, y: hy + 16.0 }, D2D_POINT_2F { x: dx, y: hy + hh - 16.0 }, &div, 1.0, None) };
                 }
                 let lbl = if state.game_running {
                     format!("RUNNING {}", state.settings.selected_version)
@@ -880,6 +1031,7 @@ impl Renderer {
                 } else {
                     "! SIGN IN".to_string()
                 };
+                text(&lbl, &self.fmt_hero, rect(hx + 12.0, hy + 1.5, hw - 68.0, hh), 0x16294a, 0.55);
                 text(&lbl, &self.fmt_hero, rect(hx + 12.0, hy, hw - 68.0, hh), 0xffffff, 1.0);
                 if let Some(b) = brush(0xffffff, 1.0) {
                     icons::draw_chevron_down(&rt, &b, hx + hw - 28.0, hy + hh * 0.5, 6.0);
@@ -899,10 +1051,27 @@ impl Renderer {
                 let card_h = footer_y - 16.0 - 272.0;
                 let card_rr = rrect(20.0, 272.0, w - 40.0, card_h, 12.0);
                 fill_rr(card_rr, colors::BG_SURFACE, 1.0);
-                stroke_rr(card_rr, colors::BORDER, 1.0, 1.0);
-                if let Some(b) = brush(colors::SECONDARY, 0.10) {
-                    unsafe { rt.FillRoundedRectangle(&rrect(21.0, 273.0, w - 42.0, card_h - 2.0, 11.0), &b) };
+                if let Some(bp) = &self.banner_bmp {
+                    let bbp = D2D1_BITMAP_BRUSH_PROPERTIES {
+                        extendModeX: D2D1_EXTEND_MODE_CLAMP,
+                        extendModeY: D2D1_EXTEND_MODE_CLAMP,
+                        interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                    };
+                    let b_w = w - 40.0;
+                    let b_h = b_w * (1080.0 / 1920.0);
+                    let oy = 272.0 - ((b_h - card_h) * 0.5).max(0.0);
+                    let brp = D2D1_BRUSH_PROPERTIES {
+                        opacity: 0.28,
+                        transform: windows::Foundation::Numerics::Matrix3x2::translation(20.0, oy),
+                    };
+                    if let Ok(bb) = unsafe { rt.CreateBitmapBrush(bp, Some(&bbp), Some(&brp)) } {
+                        unsafe { rt.FillRoundedRectangle(&card_rr, &bb) };
+                    }
                 }
+                if let Some(b) = brush(colors::SECONDARY, 0.08) {
+                    unsafe { rt.FillRoundedRectangle(&card_rr, &b) };
+                }
+                stroke_rr(card_rr, colors::BORDER, 1.0, 1.0);
                 text(&format!("Launcher v{}", version::APP_VERSION), &self.fmt_title, rect(42.0, 294.0, w - 220.0, 34.0), colors::TEXT_PRIMARY, 1.0);
                 text("25 DEC 2026", &self.fmt_small_right, rect(w - 190.0, 294.0, 148.0, 28.0), colors::TEXT_MUTED, 1.0);
                 text(
