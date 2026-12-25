@@ -34,6 +34,10 @@ Requires Windows 10 or 11 (64-bit) and an internet connection during setup.
 - Com downloads and manages Java 8 in `%APPDATA%\Com-Client\jre\java8` so 1.7.10 and 1.8.9 run cleanly even if another Java version is installed on your PC.
 - Com uses OptiFine with its own built-in mods rather than Forge (planned for upcoming client releases).
 
+## Community
+
+Need help or want to follow updates? Join the [Com Client Community Discord](https://discord.gg/8wnFXB8RpC).
+
 ## Source
 
 The code is public so anyone can see what Com does with their PC and their accounts. That does not make it open source: Com is proprietary and all rights are reserved. Please read the [license](LICENSE) before using it.

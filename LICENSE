@@ -37,14 +37,14 @@ PLEASE READ THIS AGREEMENT CAREFULLY BEFORE INSTALLING OR USING Com. BY CLICKING
 
 3.2 The name "Com", the Com logos and the Com icons are identifiers of the Developer. Nothing in this Agreement gives you any right to use them, except to refer to Com in an honest and accurate way.
 
-3.3 The Developer publishes the source code of Com on GitHub (https://github.Com/elistrrdev/Com) so that anyone can see how Com works. Com is not open source software. Being able to read the source code does not give you any license to it, and no source code is licensed to you under this Agreement. You may read the source code, but you must not copy, build, compile, modify, publish, distribute or otherwise use it or any part of it, except for the rights that the GitHub Terms of Service give to GitHub users for public repositories (viewing and forking the repository on GitHub), and only as far as those terms require.
+3.3 The Developer publishes the source code of Com on GitHub (https://github.com/elistrrdev/Com) so that anyone can see how Com works. Com is not open source software. Being able to read the source code does not give you any license to it, and no source code is licensed to you under this Agreement. You may read the source code, but you must not copy, build, compile, modify, publish, distribute or otherwise use it or any part of it, except for the rights that the GitHub Terms of Service give to GitHub users for public repositories (viewing and forking the repository on GitHub), and only as far as those terms require.
 
 3.4 All rights that are not expressly granted to you in this Agreement are reserved by the Developer.
 
 
 4. LICENSE GRANT
 
-4.1 Subject to your continuous compliance with this Agreement, the Developer grants you a personal, limited, non-exclusive, non-transferable, non-sublicensable and revocable license to install and use one copy of Com in object code form on each computer that you own or lawfully control, only for your own private and non-commercial use, and only in the form in which it was provided by the Developer through an official Com distribution channel. The official distribution channel is currently the releases page of https://github.Com/elistrrdev/Com.
+4.1 Subject to your continuous compliance with this Agreement, the Developer grants you a personal, limited, non-exclusive, non-transferable, non-sublicensable and revocable license to install and use one copy of Com in object code form on each computer that you own or lawfully control, only for your own private and non-commercial use, and only in the form in which it was provided by the Developer through an official Com distribution channel. The official distribution channel is currently the releases page of https://github.com/elistrrdev/Com.
 
 4.2 You may make one backup copy of the Com Setup program for your own use, provided that the backup keeps all copyright notices and this Agreement.
 
@@ -97,7 +97,7 @@ Where a law that cannot be excluded allows you to do any of the above (for examp
 
 7.4 Mojang Studios and Microsoft can change or stop Minecraft versions, download servers, authentication services or rules at any time. This can stop Com from working, fully or partly, until Com is updated, or forever. The Developer is not responsible for this.
 
-7.5 Microsoft accounts in Com. Com contains an account manager that uses Microsoft OAuth2 device code login (you open https://www.microsoft.Com/link or scan a QR code and confirm the login in your browser). Com never asks for and never stores your Microsoft password. Account tokens are stored encrypted with Windows DPAPI on your computer so only your Windows user can read them. You may only add accounts that you own or are allowed to use, and you are responsible for everything that happens with them.
+7.5 Microsoft accounts in Com. Com contains an account manager that uses Microsoft OAuth2 device code login (you open https://www.microsoft.com/link or scan a QR code and confirm the login in your browser). Com never asks for and never stores your Microsoft password. Account tokens are stored encrypted with Windows DPAPI on your computer so only your Windows user can read them. You may only add accounts that you own or are allowed to use, and you are responsible for everything that happens with them.
 
 7.6 Servers list. Com can ping Minecraft servers that you add in the Servers tab to show their name, icon and online player count, and can sync your server list with %APPDATA%\Com-Client\game\servers.dat. Com is not responsible for any third-party Minecraft server or its content.
 
@@ -110,9 +110,9 @@ Where a law that cannot be excluded allows you to do any of the above (for examp
 
 8.1 Com does not have its own user accounts, never asks for your Microsoft password, does not show advertising and does not contain tracking or telemetry. Com does not send any personal data to the Developer. Microsoft login tokens are only sent to Microsoft, Xbox Live and Minecraft services.
 
-8.2 Com connects to the internet only for its own functions: GitHub (raw.githubusercontent.Com, api.github.Com and github.Com) to fetch the latest LICENSE when Com-Installer.exe opens, check for updates and download news/releases; Microsoft, Xbox Live and Minecraft services (login.microsoftonline.Com, user.auth.xboxlive.Com, xsts.auth.xboxlive.Com, api.minecraftservices.Com, launchermeta.mojang.Com, piston-meta.mojang.Com, piston-data.mojang.Com, libraries.minecraft.net, resources.download.minecraft.net and skin/avatar endpoints) for login, version downloads and skins; Java 8 runtime download servers for %APPDATA%\Com-Client\jre; and Minecraft server addresses that you add in the Servers tab (TCP status ping). Discord status uses only the local Discord IPC pipe on your PC. Like any internet connection, these services can see your IP address and that a request was made. Their own privacy rules apply.
+8.2 Com connects to the internet only for its own functions: GitHub (raw.githubusercontent.com, api.github.com and github.com) to fetch the latest LICENSE when Com-Installer.exe opens, check for launcher and Com-Mod updates and download releases; Microsoft, Xbox Live and Minecraft services (login.live.com, login.microsoftonline.com, user.auth.xboxlive.com, xsts.auth.xboxlive.com, api.minecraftservices.com, sessionserver.mojang.com, launchermeta.mojang.com, piston-meta.mojang.com, piston-data.mojang.com, libraries.minecraft.net, resources.download.minecraft.net and skin/avatar endpoints) for login, version downloads and skins; Java 8 runtime download servers (Azul Zulu API and GitHub/Adoptium fallback) for %APPDATA%\Com-Client\jre; and Minecraft server addresses that you add in the Servers tab (TCP status ping). Discord status uses only the local Discord IPC pipe on your PC. Like any internet connection, these services can see your IP address and that a request was made. Their own privacy rules apply.
 
-8.3 Com stores its files only on your computer, separated from .minecraft, inside %APPDATA%\Com-Client: config (settings.json, DPAPI-encrypted accounts.dat, servers.json, news.json), game (saves, resourcepacks, shaderpacks, screenshots, options.txt, servers.dat), versions (1.7.10 and 1.8.9), assets, libraries, jre, downloads, logs and crash-reports.
+8.3 Com stores its files only on your computer, separated from .minecraft, inside %APPDATA%\Com-Client: config (settings.json, DPAPI-encrypted accounts.dat, servers.json, mod_state.json, optional auth.json), avatars (cached player heads), game (saves, resourcepacks, shaderpacks, screenshots, options.txt, servers.dat, com-profiles.json), versions (1.7.10 and 1.8.9), assets, libraries, mods, jre, downloads, logs and crash-reports.
 
 8.4 When Com downloads an update, it saves the new Com Setup program in %TEMP%\Com-temp and removes it after the update. Crash reports stay on your computer and are never sent automatically.
 
@@ -129,11 +129,11 @@ Where a law that cannot be excluded allows you to do any of the above (for examp
 
 9.2 Each update or new version of Com is part of the Software and is covered by this Agreement, unless it comes with its own agreement, which then applies instead.
 
-9.3 The Developer may change this Agreement for future versions of Com. Whenever Com-Installer.exe opens, it downloads the latest version of this Agreement from https://raw.githubusercontent.Com/elistrrdev/Com/main/LICENSE so you always see the current terms before installing. If you do not accept a changed Agreement, do not install or use the Software.
+9.3 The Developer may change this Agreement for future versions of Com. Whenever Com-Installer.exe opens, it downloads the latest version of this Agreement from https://raw.githubusercontent.com/elistrrdev/Com/main/LICENSE so you always see the current terms before installing. If you do not accept a changed Agreement, do not install or use the Software.
 
 9.4 Com may stop working with older versions of Windows or with changes made by Mojang Studios or Microsoft. The Developer does not promise that any version of Com will keep working for any period of time.
 
-9.5 Automatic updates. When Com starts, an installed copy checks the official Com releases on GitHub (https://github.Com/elistrrdev/Com/releases) for a newer version. If there is one, Com downloads the Com Setup program of that version, verifies it, closes itself and runs the Setup program, which installs the update into C:\Program Files\Com-Client (including the latest LICENSE.txt fetched from GitHub) and starts Com again. Only an installed copy of Com updates itself.
+9.5 Automatic updates. When Com starts, an installed copy checks the official Com releases on GitHub (https://github.com/elistrrdev/Com/releases) for a newer version. If there is one, Com downloads the Com Setup program of that version, verifies it, closes itself and runs the Setup program, which installs the update into C:\Program Files\Com-Client (including the latest LICENSE.txt fetched from GitHub) and starts Com again. Only an installed copy of Com updates itself.
 
 
 10. EARLY VERSIONS
@@ -238,7 +238,7 @@ If you are a consumer, you may have rights under the mandatory law of the countr
 
 22. CONTACT
 
-Questions about this Agreement or about Com can be sent to the Developer through the official Com repository on GitHub at https://github.Com/elistrrdev/Com and https://github.Com/elistrrdev.
+Questions about this Agreement or about Com can be sent to the Developer through the official Com repository on GitHub at https://github.com/elistrrdev/Com and https://github.com/elistrrdev, or on the Com Client Community Discord at https://discord.gg/8wnFXB8RpC.
 
 
 BY CLICKING "I ACCEPT", OR BY INSTALLING OR USING Com, YOU CONFIRM THAT YOU HAVE READ THIS AGREEMENT, THAT YOU UNDERSTAND IT, AND THAT YOU AGREE TO BE BOUND BY IT.
@@ -254,9 +254,9 @@ A.1 Microsoft Windows components
 Com uses programming interfaces that are part of Microsoft Windows (for example Win32, Common Controls, DWM, WinHTTP, DPAPI and the Windows Shell). These are part of your Windows installation, are not included in Com, and are licensed to you by Microsoft under the Windows license terms.
 
 
-A.2 DM Sans font (Regular, Medium, SemiBold, Bold)
+A.2 Barlow font (Regular, Medium, SemiBold, Bold, ExtraBold)
 
-Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)
+Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is copied below, and is also available with a FAQ at: https://openfontlicense.org
 

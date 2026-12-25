@@ -603,8 +603,8 @@ fn handle_click(hwnd: HWND, hit: Hit, x_dip: f32, w_dip: f32) {
                 app.state.push_toast("Launcher reset", "Settings restored to default");
             }
         }
-        Hit::AboutSupport | Hit::AboutDocs | Hit::AboutFaq | Hit::AboutGithub => open_target(version::REPO_URL),
-        Hit::AboutDiscord => app.state.push_toast("Discord link pending", "Add invite URL in version.rs"),
+        Hit::AboutSupport | Hit::AboutDiscord => open_target(version::DISCORD_INVITE_URL),
+        Hit::AboutDocs | Hit::AboutFaq | Hit::AboutGithub => open_target(version::REPO_URL),
         Hit::AboutLogsDir => {
             let d = paths::logs_dir();
             let _ = fs::create_dir_all(&d);
