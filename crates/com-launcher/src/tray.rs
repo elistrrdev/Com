@@ -1,18 +1,19 @@
 use com_shared::version;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, POINT};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos, LoadImageW,
-    RegisterWindowMessageW, SetForegroundWindow, SetMenuDefaultItem, TrackPopupMenu,
-    HICON, IMAGE_ICON, LR_DEFAULTCOLOR, MF_SEPARATOR, MF_STRING, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-    TPM_RIGHTBUTTON, WM_APP,
+    AppendMenuW, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos, GetSystemMetrics,
+    RegisterWindowMessageW, SetForegroundWindow, SetMenuDefaultItem, TrackPopupMenu, HICON,
+    MF_SEPARATOR, MF_STRING, SM_CXSMICON, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON, WM_APP,
 };
 
+use crate::icons::create_hicon_from_png;
 use crate::win::{sync_menu_theme, wide};
+
+const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo.png");
 
 pub const WM_TRAY_ICON: u32 = WM_APP + 10;
 pub const TRAY_ID: u32 = 1;
@@ -33,12 +34,8 @@ pub struct Tray {
 
 impl Tray {
     pub fn new(hwnd: HWND) -> Self {
-        let hinst = unsafe { GetModuleHandleW(None).unwrap_or_default() };
-        let icon = unsafe {
-            LoadImageW(hinst, PCWSTR(2 as *const u16), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR)
-                .map(|h| HICON(h.0))
-                .unwrap_or_default()
-        };
+        let sz = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16) as u32;
+        let icon = create_hicon_from_png(LOGO_PNG, sz);
         let msg_name = wide("TaskbarCreated");
         let taskbar_msg = unsafe { RegisterWindowMessageW(PCWSTR(msg_name.as_ptr())) };
         sync_menu_theme();
