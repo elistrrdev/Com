@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use com_shared::{colors, image_scale, version};
 use windows::core::{Interface, PCWSTR};
 use windows::Win32::Foundation::{HWND, RECT};
@@ -84,6 +86,7 @@ pub enum Hit {
     AccountsAddMs,
     ModalClose,
     ModalCopyCode,
+    ModalRetry,
     ModalOpenLink,
     TabHome,
     TabServers,
@@ -169,6 +172,8 @@ pub struct UiState {
     pub server_input: String,
     pub focused_field: TextField,
     pub accounts_open: bool,
+    pub remove_account_confirm: Option<(usize, u8)>,
+    pub avatars: HashMap<String, Vec<u8>>,
     pub ms_modal_open: bool,
     pub ms_loading: bool,
     pub ms_code: String,
@@ -199,6 +204,8 @@ impl UiState {
             server_input: String::new(),
             focused_field: TextField::None,
             accounts_open: false,
+            remove_account_confirm: None,
+            avatars: HashMap::new(),
             ms_modal_open: false,
             ms_loading: false,
             ms_code: String::new(),
@@ -258,6 +265,7 @@ pub const RES_PRESETS: &[(u32, u32, &str)] = &[
 
 pub struct Renderer {
     d2d: ID2D1Factory,
+    dwrite: IDWriteFactory,
     rt: Option<ID2D1HwndRenderTarget>,
     logo_src: Option<image_scale::RgbaImage>,
     logo_grey_src: Option<image_scale::RgbaImage>,
@@ -267,6 +275,7 @@ pub struct Renderer {
     logo_grey_bmp: Option<ID2D1Bitmap>,
     wall_bmp: Option<ID2D1Bitmap>,
     banner_bmp: Option<ID2D1Bitmap>,
+    avatar_bmps: HashMap<String, ID2D1Bitmap>,
     bmp_dpi: u32,
     fmt_nav: IDWriteTextFormat,
     fmt_btn: IDWriteTextFormat,
@@ -389,10 +398,27 @@ impl Renderer {
             logo_grey_bmp: None,
             wall_bmp: None,
             banner_bmp: None,
+            avatar_bmps: HashMap::new(),
             bmp_dpi: 0,
             rt: None,
             d2d,
+            dwrite,
         })
+    }
+
+    fn ms_code_group(&self, mx: f32, code: &str) -> (f32, f32, f32) {
+        let mut code_w = code.len() as f32 * 13.0;
+        let wt: Vec<u16> = code.encode_utf16().collect();
+        if let Ok(layout) = unsafe { self.dwrite.CreateTextLayout(&wt, &self.fmt_code, 300.0, 40.0) } {
+            let mut m = windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_METRICS::default();
+            if unsafe { layout.GetMetrics(&mut m) }.is_ok() {
+                code_w = m.width;
+            }
+        }
+        let gap = 10.0;
+        let icon_w = 12.0;
+        let start_x = mx + (360.0 - (code_w + gap + icon_w)) * 0.5;
+        (start_x, code_w, start_x + code_w + gap)
     }
 
     pub fn discard(&mut self) {
@@ -400,8 +426,27 @@ impl Renderer {
         self.logo_grey_bmp = None;
         self.wall_bmp = None;
         self.banner_bmp = None;
+        self.avatar_bmps.clear();
         self.bmp_dpi = 0;
         self.rt = None;
+    }
+
+    pub fn set_avatar(&mut self, uuid: &str, bgra: &[u8]) {
+        if bgra.len() != 8 * 8 * 4 {
+            return;
+        }
+        let Some(rt) = &self.rt else { return };
+        let props = D2D1_BITMAP_PROPERTIES {
+            pixelFormat: D2D1_PIXEL_FORMAT {
+                format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+            },
+            dpiX: 96.0,
+            dpiY: 96.0,
+        };
+        if let Ok(bmp) = unsafe { rt.CreateBitmap(D2D_SIZE_U { width: 8, height: 8 }, Some(bgra.as_ptr() as *const _), 8 * 4, &props) } {
+            self.avatar_bmps.insert(uuid.to_string(), bmp);
+        }
     }
 
     fn rebuild_bitmaps(&mut self, dpi: u32) {
@@ -500,18 +545,25 @@ impl Renderer {
         }
 
         if state.ms_modal_open {
-            let mx = (w - 360.0) * 0.5;
-            let my = (h - 380.0) * 0.5;
+            let mx = ((w - 360.0) * 0.5).round();
+            let my = ((h - 410.0) * 0.5).round();
             if inside(x, y, rect(mx + 324.0, my + 12.0, 24.0, 24.0)) {
                 return Hit::ModalClose;
             }
-            if inside(x, y, rect(mx + 228.0, my + 240.0, 30.0, 28.0)) {
-                return Hit::ModalCopyCode;
+            if !state.ms_error.is_empty() {
+                if inside(x, y, rect(mx + 120.0, my + 240.0, 120.0, 34.0)) {
+                    return Hit::ModalRetry;
+                }
+            } else if !state.ms_code.is_empty() {
+                let (_, _, copy_x) = self.ms_code_group(mx, &state.ms_code);
+                if inside(x, y, rect(copy_x - 8.0, my + 240.0, 28.0, 32.0)) {
+                    return Hit::ModalCopyCode;
+                }
             }
-            if inside(x, y, rect(mx + 70.0, my + 302.0, 220.0, 24.0)) {
+            if inside(x, y, rect(mx + 50.0, my + 318.0, 260.0, 24.0)) {
                 return Hit::ModalOpenLink;
             }
-            if !inside(x, y, rect(mx, my, 360.0, 380.0)) {
+            if !inside(x, y, rect(mx, my, 360.0, 410.0)) {
                 return Hit::ModalClose;
             }
             return Hit::None;
@@ -591,6 +643,13 @@ impl Renderer {
                 if inside(x, y, rect(w - 64.0, 212.0, 44.0, 44.0)) {
                     return Hit::GearShortcut;
                 }
+                let footer_y = h - 38.0;
+                if inside(x, y, rect(20.0, 212.0, w - 40.0, 44.0)) {
+                    return Hit::None;
+                }
+                if inside(x, y, rect(20.0, 272.0, w - 40.0, footer_y - 16.0 - 272.0)) {
+                    return Hit::None;
+                }
             }
             Tab::Servers => {
                 let refresh_x = w - 20.0 - 34.0;
@@ -609,6 +668,9 @@ impl Renderer {
                 }
                 if inside(x, y, rect(refresh_x, 86.0, 34.0, 34.0)) {
                     return Hit::SrvRefresh;
+                }
+                if state.servers.is_empty() && inside(x, y, rect(20.0, 142.0, w - 40.0, 120.0)) {
+                    return Hit::None;
                 }
                 let card_w = (w - 40.0 - 16.0 * 2.0) / 3.0;
                 for (i, _) in state.servers.iter().enumerate() {
@@ -757,6 +819,7 @@ impl Renderer {
                 }
             }
             Tab::About => {
+                let left_w = w - 320.0;
                 let rx = w - 280.0;
                 if inside(x, y, rect(rx, 114.0, 260.0, 34.0)) { return Hit::AboutSupport; }
                 if inside(x, y, rect(rx, 156.0, 126.0, 34.0)) { return Hit::AboutDocs; }
@@ -765,19 +828,40 @@ impl Renderer {
                 if inside(x, y, rect(rx + 134.0, 232.0, 126.0, 34.0)) { return Hit::AboutLogsLatest; }
                 if inside(x, y, rect(rx, 308.0, 126.0, 34.0)) { return Hit::AboutDiscord; }
                 if inside(x, y, rect(rx + 134.0, 308.0, 126.0, 34.0)) { return Hit::AboutGithub; }
+                if inside(x, y, rect(20.0, 214.0, left_w, 66.0)) { return Hit::None; }
+                if inside(x, y, rect(20.0, 324.0, left_w, 178.0)) { return Hit::None; }
             }
         }
 
-        if y <= 70.0 {
-            return Hit::DragBar;
+        if let Some(_) = &state.toast {
+            let tr = rect(w - 310.0, h - 108.0, 290.0, 56.0);
+            if inside(x, y, tr) {
+                return Hit::None;
+            }
         }
-        Hit::None
+
+        Hit::DragBar
     }
 
     pub fn draw(&mut self, hwnd: HWND, dpi: u32, state: &UiState) {
         let Ok(rt) = self.ensure_target(hwnd, dpi) else {
             return;
         };
+        let av_props = D2D1_BITMAP_PROPERTIES {
+            pixelFormat: D2D1_PIXEL_FORMAT {
+                format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+            },
+            dpiX: 96.0,
+            dpiY: 96.0,
+        };
+        for (uuid, bgra) in &state.avatars {
+            if !self.avatar_bmps.contains_key(uuid) && bgra.len() == 8 * 8 * 4 {
+                if let Ok(bmp) = unsafe { rt.CreateBitmap(D2D_SIZE_U { width: 8, height: 8 }, Some(bgra.as_ptr() as *const _), 8 * 4, &av_props) } {
+                    self.avatar_bmps.insert(uuid.clone(), bmp);
+                }
+            }
+        }
         let mut rc = RECT::default();
         if unsafe { GetClientRect(hwnd, &mut rc) }.is_err() {
             return;
@@ -886,8 +970,36 @@ impl Renderer {
         let acc_rr = rrect(20.0, 18.0, acc_w, 36.0, 8.0);
         fill_rr(acc_rr, if state.hover == Hit::Accounts || state.accounts_open { colors::BG_HOVER } else { colors::BG_ELEVATED }, 1.0);
         stroke_rr(acc_rr, colors::BORDER_STRONG, 1.0, 1.0);
-        if let Some(b) = brush(colors::TEXT_PRIMARY, 1.0) {
-            icons::draw_user(&rt, &b, 38.0, 36.0);
+        let mut drew_head = false;
+        if let Some(active) = state.accounts.active() {
+            if let Some(bmp) = self.avatar_bmps.get(&active.uuid) {
+                let head_rr = rrect(29.0, 27.0, 18.0, 18.0, 3.0);
+                let bbp = D2D1_BITMAP_BRUSH_PROPERTIES {
+                    extendModeX: D2D1_EXTEND_MODE_CLAMP,
+                    extendModeY: D2D1_EXTEND_MODE_CLAMP,
+                    interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                };
+                let brp = D2D1_BRUSH_PROPERTIES {
+                    opacity: 1.0,
+                    transform: windows::Foundation::Numerics::Matrix3x2 {
+                        M11: 18.0 / 8.0,
+                        M12: 0.0,
+                        M21: 0.0,
+                        M22: 18.0 / 8.0,
+                        M31: 29.0,
+                        M32: 27.0,
+                    },
+                };
+                if let Ok(bb) = unsafe { rt.CreateBitmapBrush(bmp, Some(&bbp), Some(&brp)) } {
+                    unsafe { rt.FillRoundedRectangle(&head_rr, &bb) };
+                    drew_head = true;
+                }
+            }
+        }
+        if !drew_head {
+            if let Some(b) = brush(colors::TEXT_PRIMARY, 1.0) {
+                icons::draw_user(&rt, &b, 38.0, 36.0);
+            }
         }
         text(acc_label, &self.fmt_btn, rect(48.0, 18.0, acc_w - 36.0, 36.0), colors::TEXT_PRIMARY, 1.0);
 
@@ -1407,12 +1519,48 @@ impl Renderer {
                 let hov = state.hover == Hit::AccountsSelect(i) || state.hover == Hit::AccountsRemove(i);
                 let bg = if active { colors::SECONDARY } else if hov { colors::BG_HOVER } else { colors::BG_ELEVATED };
                 fill_rr(rrect(dr.left + 8.0, ry, dr.right - dr.left - 16.0, 34.0, 7.0), bg, if active { 0.35 } else { 1.0 });
-                if let Some(b) = brush(if active { colors::HIGHLIGHT } else { colors::TEXT_PRIMARY }, 1.0) {
-                    icons::draw_user(&rt, &b, dr.left + 26.0, ry + 17.0);
+                let mut drew_head = false;
+                if let Some(bmp) = self.avatar_bmps.get(&acc.uuid) {
+                    let hx = dr.left + 17.0;
+                    let hy = ry + 8.0;
+                    let head_rr = rrect(hx, hy, 18.0, 18.0, 3.0);
+                    let bbp = D2D1_BITMAP_BRUSH_PROPERTIES {
+                        extendModeX: D2D1_EXTEND_MODE_CLAMP,
+                        extendModeY: D2D1_EXTEND_MODE_CLAMP,
+                        interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                    };
+                    let brp = D2D1_BRUSH_PROPERTIES {
+                        opacity: 1.0,
+                        transform: windows::Foundation::Numerics::Matrix3x2 {
+                            M11: 18.0 / 8.0,
+                            M12: 0.0,
+                            M21: 0.0,
+                            M22: 18.0 / 8.0,
+                            M31: hx,
+                            M32: hy,
+                        },
+                    };
+                    if let Ok(bb) = unsafe { rt.CreateBitmapBrush(bmp, Some(&bbp), Some(&brp)) } {
+                        unsafe { rt.FillRoundedRectangle(&head_rr, &bb) };
+                        drew_head = true;
+                    }
+                }
+                if !drew_head {
+                    if let Some(b) = brush(if active { colors::HIGHLIGHT } else { colors::TEXT_PRIMARY }, 1.0) {
+                        icons::draw_user(&rt, &b, dr.left + 26.0, ry + 17.0);
+                    }
                 }
                 text(&acc.username, &self.fmt_btn_left, rect(dr.left + 44.0, ry, dr.right - dr.left - 84.0, 34.0), if active { colors::HIGHLIGHT } else { colors::TEXT_PRIMARY }, 1.0);
-                if let Some(b) = brush(colors::TEXT_MUTED, 1.0) {
-                    icons::draw_close(&rt, &b, dr.right - 23.0, ry + 17.0, 3.6);
+                let armed = matches!(state.remove_account_confirm, Some((idx, _)) if idx == i);
+                let x_col = if armed {
+                    0xe0525c
+                } else if state.hover == Hit::AccountsRemove(i) {
+                    colors::TEXT_PRIMARY
+                } else {
+                    colors::TEXT_MUTED
+                };
+                if let Some(b) = brush(x_col, 1.0) {
+                    icons::draw_close(&rt, &b, dr.right - 23.0, ry + 17.0, 3.8);
                 }
             }
             let add_y = dr.top + 8.0 + acc_count as f32 * 40.0;
@@ -1423,24 +1571,38 @@ impl Renderer {
         }
 
         if state.ms_modal_open {
-            if let Some(dim) = brush(0x000000, 0.58) {
+            if let Some(dim) = brush(0x000000, 0.62) {
                 unsafe { rt.FillRectangle(&rect(0.0, 0.0, w, h), &dim) };
             }
             let mx = ((w - 360.0) * 0.5).round();
-            let my = ((h - 380.0) * 0.5).round();
-            fill_rr(rrect(mx, my, 360.0, 380.0, 14.0), colors::BG_SURFACE, 1.0);
-            stroke_rr(rrect(mx, my, 360.0, 380.0, 14.0), colors::BORDER_STRONG, 1.0, 1.0);
+            let my = ((h - 410.0) * 0.5).round();
+            let m_rr = rrect(mx, my, 360.0, 410.0, 14.0);
+            fill_rr(m_rr, colors::BG_SURFACE, 1.0);
+            stroke_rr(m_rr, colors::BORDER_STRONG, 1.0, 1.0);
             if let Some(b) = brush(if state.hover == Hit::ModalClose { colors::TEXT_PRIMARY } else { colors::TEXT_MUTED }, 1.0) {
                 icons::draw_close(&rt, &b, mx + 336.0, my + 24.0, 5.0);
             }
-            text("Sign in with Microsoft", &self.fmt_hero, rect(mx + 20.0, my + 24.0, 320.0, 34.0), colors::TEXT_PRIMARY, 1.0);
-            fill_rr(rrect(mx + 108.0, my + 74.0, 144.0, 144.0, 8.0), 0xffffff, 1.0);
-            if !state.ms_code.is_empty() {
+            text("Sign in with Microsoft", &self.fmt_hero, rect(mx + 20.0, my + 26.0, 320.0, 32.0), colors::TEXT_PRIMARY, 1.0);
+
+            let qr_box = rrect(mx + 108.0, my + 74.0, 144.0, 144.0, 10.0);
+            if !state.ms_error.is_empty() {
+                fill_rr(qr_box, colors::BG_ELEVATED, 1.0);
+                stroke_rr(qr_box, 0x7a343d, 1.0, 1.0);
+                if let Some(b) = brush(0xe06c75, 1.0) {
+                    icons::draw_close(&rt, &b, mx + 180.0, my + 138.0, 16.0);
+                }
+                text("Sign-in unavailable", &self.fmt_small_center, rect(mx + 114.0, my + 178.0, 132.0, 22.0), colors::TEXT_MUTED, 1.0);
+            } else if state.ms_loading || state.ms_code.is_empty() {
+                fill_rr(qr_box, colors::BG_ELEVATED, 1.0);
+                stroke_rr(qr_box, colors::BORDER_STRONG, 1.0, 1.0);
+                text("Requesting code...", &self.fmt_small_center, rect(mx + 114.0, my + 134.0, 132.0, 24.0), colors::TEXT_MUTED, 1.0);
+            } else {
+                fill_rr(qr_box, 0xffffff, 1.0);
                 if let Ok(qr) = qrcode::QrCode::new(format!("{}?otc={}", state.ms_uri, state.ms_code).as_bytes()) {
                     let dim_n = qr.width() as usize;
-                    let cell = 128.0 / dim_n as f32;
-                    let ox = mx + 116.0;
-                    let oy = my + 82.0;
+                    let cell = 124.0 / dim_n as f32;
+                    let ox = mx + 118.0;
+                    let oy = my + 84.0;
                     if let Some(b) = brush(0x111318, 1.0) {
                         let mods = qr.to_colors();
                         for r in 0..dim_n {
@@ -1455,28 +1617,33 @@ impl Renderer {
                     }
                 }
             }
-            let code_shown = if !state.ms_error.is_empty() {
-                "ERROR".to_string()
-            } else if state.ms_loading || state.ms_code.is_empty() {
-                "...".to_string()
+
+            if !state.ms_error.is_empty() {
+                button(mx + 120.0, my + 240.0, 120.0, 34.0, "Retry", false, state.hover == Hit::ModalRetry, false);
+            } else if !state.ms_code.is_empty() {
+                let (code_x, code_w, copy_x) = self.ms_code_group(mx, &state.ms_code);
+                text(&state.ms_code, &self.fmt_code, rect(code_x - 16.0, my + 240.0, code_w + 32.0, 34.0), colors::TEXT_PRIMARY, 1.0);
+                if let Some(b) = brush(if state.hover == Hit::ModalCopyCode { colors::HIGHLIGHT } else { colors::TEXT_MUTED }, 1.0) {
+                    icons::draw_copy(&rt, &b, copy_x, my + 250.0);
+                }
             } else {
-                state.ms_code.clone()
-            };
-            text(&code_shown, &self.fmt_code, rect(mx + 76.0, my + 236.0, 160.0, 34.0), colors::TEXT_PRIMARY, 1.0);
-            if let Some(b) = brush(if state.hover == Hit::ModalCopyCode { colors::HIGHLIGHT } else { colors::TEXT_MUTED }, 1.0) {
-                icons::draw_copy(&rt, &b, mx + 236.0, my + 246.0);
+                text("...", &self.fmt_code, rect(mx + 80.0, my + 240.0, 200.0, 34.0), colors::TEXT_MUTED, 1.0);
             }
+
             let mm = state.ms_expires_left / 60;
             let ss = state.ms_expires_left % 60;
-            fill_rr(rrect(mx + 122.0, my + 276.0, 116.0, 22.0, 11.0), colors::BG_ELEVATED, 1.0);
-            text(&format!("Expires in {:02}:{:02}", mm, ss), &self.fmt_small_center, rect(mx + 122.0, my + 276.0, 116.0, 22.0), colors::TEXT_MUTED, 1.0);
-            text(&format!("Open {}", state.ms_uri), &self.fmt_small_center, rect(mx + 24.0, my + 306.0, 312.0, 20.0), colors::HIGHLIGHT, 1.0);
+            if state.ms_error.is_empty() && !state.ms_loading {
+                fill_rr(rrect(mx + 122.0, my + 284.0, 116.0, 22.0, 11.0), colors::BG_ELEVATED, 1.0);
+                text(&format!("Expires in {:02}:{:02}", mm, ss), &self.fmt_small_center, rect(mx + 122.0, my + 284.0, 116.0, 22.0), colors::TEXT_MUTED, 1.0);
+            }
+            let link_col = if state.hover == Hit::ModalOpenLink { 0xc3d5f7 } else { colors::HIGHLIGHT };
+            text(&state.ms_uri, &self.fmt_small_center, rect(mx + 24.0, my + 318.0, 312.0, 22.0), link_col, 1.0);
             let foot_msg = if !state.ms_error.is_empty() {
                 state.ms_error.as_str()
             } else {
                 "Scan the QR code or enter the code above in your browser."
             };
-            text(foot_msg, &self.fmt_body_center, rect(mx + 24.0, my + 330.0, 312.0, 38.0), colors::TEXT_DIM, 1.0);
+            text(foot_msg, &self.fmt_body_center, rect(mx + 26.0, my + 344.0, 308.0, 54.0), colors::TEXT_MUTED, 1.0);
         }
 
         if let Some(t) = &state.toast {

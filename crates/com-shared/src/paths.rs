@@ -57,6 +57,10 @@ pub fn mods_dir() -> PathBuf {
     data_root().join("mods")
 }
 
+pub fn avatars_dir() -> PathBuf {
+    data_root().join("avatars")
+}
+
 pub fn temp_dir() -> PathBuf {
     env::temp_dir().join("Com-temp")
 }
@@ -81,6 +85,7 @@ pub fn ensure_data_layout() -> io::Result<()> {
         mods_dir(),
         mods_dir().join("1.7.10"),
         mods_dir().join("1.8.9"),
+        avatars_dir(),
     ] {
         fs::create_dir_all(dir)?;
     }
