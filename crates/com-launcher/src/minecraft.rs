@@ -13,6 +13,7 @@ use crate::http;
 use crate::jre;
 use crate::sha;
 use crate::servers::split_host_port;
+use crate::ui::HeroState;
 use crate::AppEvent;
 
 const MANIFEST_URL: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
@@ -88,7 +89,7 @@ pub fn spawn_launch(
         };
 
         if let Err(e) = paths::ensure_data_layout() {
-            let _ = tx.send(AppEvent::GameState { running: false, message: format!("Data folder error: {}", e) });
+            let _ = tx.send(AppEvent::GameState { state: HeroState::Error, message: format!("Data folder error: {}", e) });
             return;
         }
 
@@ -96,7 +97,7 @@ pub fn spawn_launch(
             Ok(p) => p,
             Err(e) => {
                 let _ = tx.send(AppEvent::Toast("Java 8 error".to_string(), e.clone()));
-                let _ = tx.send(AppEvent::GameState { running: false, message: e });
+                let _ = tx.send(AppEvent::GameState { state: HeroState::Error, message: e });
                 return;
             }
         };
@@ -105,7 +106,7 @@ pub fn spawn_launch(
         let (_, manifest) = match http::get_json(MANIFEST_URL, None) {
             Ok(v) => v,
             Err(e) => {
-                let _ = tx.send(AppEvent::GameState { running: false, message: e });
+                let _ = tx.send(AppEvent::GameState { state: HeroState::Error, message: e });
                 return;
             }
         };
@@ -116,7 +117,7 @@ pub fn spawn_launch(
             .and_then(|e| e.get("url").and_then(|x| x.as_str()))
             .map(|s| s.to_string());
         let Some(ver_url) = ver_url else {
-            let _ = tx.send(AppEvent::GameState { running: false, message: format!("Version {} not found in Mojang manifest.", version_id) });
+            let _ = tx.send(AppEvent::GameState { state: HeroState::Error, message: format!("Version {} not found in Mojang manifest.", version_id) });
             return;
         };
 
@@ -131,7 +132,7 @@ pub fn spawn_launch(
             }
             Err(_) => {
                 let Ok(txt) = fs::read_to_string(&ver_json_path) else {
-                    let _ = tx.send(AppEvent::GameState { running: false, message: "Could not download version metadata.".to_string() });
+                    let _ = tx.send(AppEvent::GameState { state: HeroState::Error, message: "Could not download version metadata.".to_string() });
                     return;
                 };
                 serde_json::from_str(&txt).unwrap_or(Value::Null)
@@ -144,7 +145,7 @@ pub fn spawn_launch(
             let sha1 = client_dl.and_then(|c| c.get("sha1")).and_then(|v| v.as_str());
             send_status(&format!("Verifying Minecraft {} jar...", version_id));
             if let Err(e) = ensure_file(&client_jar, url, sha1) {
-                let _ = tx.send(AppEvent::GameState { running: false, message: e });
+                let _ = tx.send(AppEvent::GameState { state: HeroState::Error, message: e });
                 return;
             }
         }
@@ -170,7 +171,7 @@ pub fn spawn_launch(
                     if !rel.is_empty() && !url.is_empty() {
                         let p = libs_dir.join(rel.replace('/', "\\"));
                         if let Err(e) = ensure_file(&p, url, h) {
-                            let _ = tx.send(AppEvent::GameState { running: false, message: e });
+                            let _ = tx.send(AppEvent::GameState { state: HeroState::Error, message: e });
                             return;
                         }
                         classpath.push(p);
@@ -308,18 +309,18 @@ pub fn spawn_launch(
 
         match cmd.spawn() {
             Ok(mut child) => {
-                let _ = tx.send(AppEvent::GameState { running: true, message: format!("Running Minecraft {}", version_id) });
+                let _ = tx.send(AppEvent::GameState { state: HeroState::Running, message: format!("Running Minecraft {}", version_id) });
                 let status = child.wait();
                 run_custom_cmd(&settings.post_exit_cmd, &version_id, &game_dir);
-                let msg = match status {
-                    Ok(s) if s.success() => "Launch game to view details.".to_string(),
-                    Ok(s) => format!("Minecraft exited with code {:?}.", s.code()),
-                    Err(e) => format!("Minecraft wait error: {}", e),
+                let (next_state, msg) = match status {
+                    Ok(s) if s.success() => (HeroState::Idle, "Launch game to view details.".to_string()),
+                    Ok(s) => (HeroState::Crashed, format!("Minecraft exited with code {:?}.", s.code())),
+                    Err(e) => (HeroState::Crashed, format!("Minecraft wait error: {}", e)),
                 };
-                let _ = tx.send(AppEvent::GameState { running: false, message: msg });
+                let _ = tx.send(AppEvent::GameState { state: next_state, message: msg });
             }
             Err(e) => {
-                let _ = tx.send(AppEvent::GameState { running: false, message: format!("Failed to start Java: {}", e) });
+                let _ = tx.send(AppEvent::GameState { state: HeroState::Error, message: format!("Failed to start Java: {}", e) });
             }
         }
     });
