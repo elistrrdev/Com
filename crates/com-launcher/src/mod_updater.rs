@@ -1,11 +1,14 @@
 use std::collections::HashMap;
+use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 use com_shared::{paths, version};
 use serde::{Deserialize, Serialize};
 
 use crate::http;
+use crate::updater;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct ModState {
@@ -40,7 +43,43 @@ pub fn mod_jar_path(version_id: &str) -> PathBuf {
         .join(format!("Com-Mod-{}.jar", version_id))
 }
 
+fn is_valid_jar_file(path: &Path) -> bool {
+    let Ok(mut file) = fs::File::open(path) else {
+        return false;
+    };
+    let Ok(meta) = file.metadata() else {
+        return false;
+    };
+    if !meta.is_file() || meta.len() <= 22 {
+        return false;
+    }
+    let mut header = [0u8; 4];
+    file.read_exact(&mut header).is_ok()
+        && header[0] == b'P'
+        && header[1] == b'K'
+        && header[2] == 0x03
+        && header[3] == 0x04
+}
+
+fn find_local_dev_mod_jar(version_id: &str) -> Option<PathBuf> {
+    if updater::is_installed_copy() {
+        return None;
+    }
+    let exe = env::current_exe().ok()?;
+    let target_name = format!("Com-Mod-{}.jar", version_id);
+    for ancestor in exe.ancestors().skip(1).take(4) {
+        let candidate = ancestor.join("mod").join("builds").join(&target_name);
+        if is_valid_jar_file(&candidate) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 pub fn read_installed_tag(version_id: &str) -> Option<String> {
+    if find_local_dev_mod_jar(version_id).is_some() {
+        return None;
+    }
     load_state().installed_tags.get(version_id).cloned()
 }
 
@@ -113,6 +152,10 @@ fn is_valid_jar(bytes: &[u8]) -> bool {
 pub fn ensure_com_mod(version_id: &str, send_status: &dyn Fn(&str)) -> Option<PathBuf> {
     if version_id != "1.8.9" && version_id != "1.7.10" {
         return None;
+    }
+    if let Some(local_jar) = find_local_dev_mod_jar(version_id) {
+        send_status(&format!("Using local Com-Mod {} build...", version_id));
+        return Some(local_jar);
     }
     let target = mod_jar_path(version_id);
     let cached_exists = target.is_file();
