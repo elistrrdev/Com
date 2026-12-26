@@ -111,6 +111,23 @@ pub fn spawn_launch(
             return;
         }
 
+        let account = if !account.refresh_token.is_empty() {
+            send_status("Refreshing Microsoft session...");
+            match crate::accounts::refresh_account(&account) {
+                Ok(fresh) => {
+                    let _ = tx.send(AppEvent::MsTokenRefreshed(fresh.clone()));
+                    fresh
+                }
+                Err(e) => {
+                    let _ = tx.send(AppEvent::Toast("Session expired".to_string(), e.clone()));
+                    let _ = tx.send(AppEvent::GameState { state: HeroState::Error, message: e });
+                    return;
+                }
+            }
+        } else {
+            account
+        };
+
         let java_exe = match jre::ensure_jre8(&send_status) {
             Ok(p) => p,
             Err(e) => {

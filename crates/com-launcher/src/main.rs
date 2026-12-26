@@ -79,6 +79,7 @@ pub enum AppEvent {
     Toast(String, String),
     MsDeviceCode { user_code: String, verification_uri: String, expires_in: u32 },
     MsSignedIn(Account),
+    MsTokenRefreshed(Account),
     MsAuthError(String),
     AvatarReady { uuid: String, bgra: Vec<u8> },
     ServerPing { index: usize, online: Option<u32> },
@@ -312,6 +313,12 @@ fn drain_events(hwnd: HWND) {
                     app.state.ms_modal_open = false;
                     app.state.ms_loading = false;
                     app.state.push_toast("Successfully logged in!", "Ready to launch Com Client");
+                }
+                AppEvent::MsTokenRefreshed(acc) => {
+                    if let Some(existing) = app.state.accounts.accounts.iter().position(|a| a.uuid == acc.uuid) {
+                        app.state.accounts.accounts[existing] = acc;
+                        app.state.accounts.save();
+                    }
                 }
                 AppEvent::AvatarReady { uuid, bgra } => {
                     app.renderer.set_avatar(&uuid, &bgra);

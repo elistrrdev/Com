@@ -282,6 +282,46 @@ fn exchange_ms_token_for_mc(ms_access_token: &str, refresh_token: String, use_d_
     })
 }
 
+pub fn refresh_account(account: &Account) -> Result<Account, String> {
+    if account.refresh_token.trim().is_empty() {
+        return Err("Session expired. Please sign in again.".to_string());
+    }
+    let azure = custom_azure_client_id();
+    let (use_d_prefix, client_id, tok_url, scope) = if let Some(cid) = azure {
+        (
+            true,
+            cid,
+            "https://login.microsoftonline.com/consumers/oauth2/v2.0/token",
+            "XboxLive.signin offline_access",
+        )
+    } else {
+        (
+            false,
+            version::DEFAULT_MS_CLIENT_ID.to_string(),
+            "https://login.live.com/oauth20_token.srf",
+            "service::user.auth.xboxlive.com::MBI_SSL",
+        )
+    };
+    let form = format!(
+        "client_id={}&scope={}&grant_type=refresh_token&refresh_token={}",
+        url_encode(&client_id),
+        url_encode(scope),
+        url_encode(&account.refresh_token)
+    );
+    let (st, val) = http::post_form(tok_url, &form)?;
+    if st != 200 {
+        return Err("Session expired. Please sign in again.".to_string());
+    }
+    let ms_tok = val.get("access_token").and_then(|v| v.as_str()).ok_or("Missing refreshed Microsoft token")?;
+    let next_refresh = val
+        .get("refresh_token")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&account.refresh_token)
+        .to_string();
+    exchange_ms_token_for_mc(ms_tok, next_refresh, use_d_prefix)
+}
+
 pub fn spawn_device_code_login(tx: Sender<AppEvent>) {
     thread::spawn(move || {
         let azure = custom_azure_client_id();
