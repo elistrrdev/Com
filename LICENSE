@@ -97,7 +97,7 @@ Where a law that cannot be excluded allows you to do any of the above (for examp
 
 7.4 Mojang Studios and Microsoft can change or stop Minecraft versions, download servers, authentication services or rules at any time. This can stop Com from working, fully or partly, until Com is updated, or forever. The Developer is not responsible for this.
 
-7.5 Microsoft accounts in Com. Com contains an account manager that uses Microsoft OAuth2 device code login (you open https://www.microsoft.com/link or scan a QR code and confirm the login in your browser). Com never asks for and never stores your Microsoft password. Account tokens are stored encrypted with Windows DPAPI on your computer so only your Windows user can read them. You may only add accounts that you own or are allowed to use, and you are responsible for everything that happens with them.
+7.5 Microsoft accounts in Com. Com contains an account manager that uses Microsoft OAuth2 device code login (you open https://www.microsoft.com/link or scan a QR code and confirm the login in your browser). Com never asks for and never stores your Microsoft password. Account tokens are stored encrypted with Windows DPAPI on your computer so only your Windows user can read them, and Com silently refreshes your session before launching Minecraft when possible. You may only add accounts that you own or are allowed to use, and you are responsible for everything that happens with them.
 
 7.6 Servers list. Com can ping Minecraft servers that you add in the Servers tab to show their name, icon and online player count, and can sync your server list with %APPDATA%\Com-Client\game\servers.dat. Com is not responsible for any third-party Minecraft server or its content.
 
@@ -214,7 +214,7 @@ If you are a consumer, you may have rights under the mandatory law of the countr
 
 20. THIRD-PARTY COMPONENTS
 
-20.1 Com includes Third-Party Components. They will be listed, together with their copyright notices and license texts, in Appendix A of this Agreement as they are added.
+20.1 Com includes Third-Party Components. They are listed, together with their copyright notices and license terms, in Appendix A of this Agreement.
 
 20.2 Each Third-Party Component is licensed to you by its own authors under its own license, as shown in Appendix A, and not under Sections 4 and 5 of this Agreement. Nothing in this Agreement limits any right that a license in Appendix A gives you for that Third-Party Component itself.
 
@@ -246,7 +246,7 @@ BY CLICKING "I ACCEPT", OR BY INSTALLING OR USING Com, YOU CONFIRM THAT YOU HAVE
 
 APPENDIX A - THIRD-PARTY NOTICES
 
-Third-party Rust crates, fonts and libraries used by Com will be documented in this appendix as the workspace is implemented.
+The following third-party components, fonts and Rust crates are used by Com.
 
 
 A.1 Microsoft Windows components
@@ -296,6 +296,21 @@ This license becomes null and void if any of the above conditions are not met.
 
 DISCLAIMER
 THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
+
+
+A.3 Third-party Rust crates
+
+Com is built with the following direct third-party Rust crates (along with their transitive dependencies), each licensed by its respective authors:
+
+- windows (Microsoft) - MIT OR Apache-2.0
+- miniz_oxide (Frommi and contributors) - MIT OR Zlib OR Apache-2.0
+- png (The image-rs Developers) - MIT OR Apache-2.0
+- qrcode (kennytm and contributors) - MIT OR Apache-2.0
+- serde (Erick Tryzelaar, David Tolnay and contributors) - MIT OR Apache-2.0
+- serde_json (Erick Tryzelaar, David Tolnay and contributors) - MIT OR Apache-2.0
+- embed-resource (build-time only) - MIT
+
+Full license texts for these crates are available in their respective repositories on crates.io and GitHub.
 
 
 End of the Com End User License Agreement and Terms of Use.
