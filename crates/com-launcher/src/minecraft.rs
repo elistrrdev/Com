@@ -296,6 +296,12 @@ pub fn spawn_launch(
                 main_class = "net.minecraft.launchwrapper.Launch".to_string();
             }
         }
+        if version_id == "1.7.10" {
+            let jna_path = libs_dir.join("net").join("java").join("dev").join("jna").join("jna").join("3.4.0").join("jna-3.4.0.jar");
+            if jna_path.exists() && !classpath.iter().any(|p| p == &jna_path) {
+                classpath.push(jna_path);
+            }
+        }
 
         let mc_args_tmpl = ver_json.get("minecraftArguments").and_then(|v| v.as_str()).unwrap_or("");
         let game_dir = if settings.game_dir.trim().is_empty() {
