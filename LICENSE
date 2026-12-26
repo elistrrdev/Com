@@ -2,7 +2,7 @@ Com END USER LICENSE AGREEMENT AND TERMS OF USE
 
 Copyright (c) 2026 elistrrdev. All rights reserved.
 
-Last updated: December 25, 2026
+Last updated: December 26, 2026
 
 PLEASE READ THIS AGREEMENT CAREFULLY BEFORE INSTALLING OR USING Com. BY CLICKING "I ACCEPT", BY INSTALLING, COPYING, STARTING OR OTHERWISE USING Com, YOU AGREE TO BE BOUND BY THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT INSTALL OR USE Com, CANCEL THE SETUP AND DELETE ALL COPIES OF Com IN YOUR POSSESSION.
 
@@ -110,9 +110,9 @@ Where a law that cannot be excluded allows you to do any of the above (for examp
 
 8.1 Com does not have its own user accounts, never asks for your Microsoft password, does not show advertising and does not contain tracking or telemetry. Com does not send any personal data to the Developer. Microsoft login tokens are only sent to Microsoft, Xbox Live and Minecraft services.
 
-8.2 Com connects to the internet only for its own functions: GitHub (raw.githubusercontent.com, api.github.com and github.com) to fetch the latest LICENSE when Com-Installer.exe opens, check for launcher and Com-Mod updates and download releases; Microsoft, Xbox Live and Minecraft services (login.live.com, login.microsoftonline.com, user.auth.xboxlive.com, xsts.auth.xboxlive.com, api.minecraftservices.com, sessionserver.mojang.com, launchermeta.mojang.com, piston-meta.mojang.com, piston-data.mojang.com, libraries.minecraft.net, resources.download.minecraft.net and skin/avatar endpoints) for login, version downloads and skins; Java 8 runtime download servers (Azul Zulu API and GitHub/Adoptium fallback) for %APPDATA%\Com-Client\jre; and Minecraft server addresses that you add in the Servers tab (TCP status ping). Discord status uses only the local Discord IPC pipe on your PC. Like any internet connection, these services can see your IP address and that a request was made. Their own privacy rules apply.
+8.2 Com connects to the internet only for its own functions: GitHub (raw.githubusercontent.com, api.github.com and github.com) to fetch the latest LICENSE when Com-Installer.exe opens, check for launcher, Com-Mod and Com-Optimizer updates and download releases; Microsoft, Xbox Live and Minecraft services (login.live.com, login.microsoftonline.com, user.auth.xboxlive.com, xsts.auth.xboxlive.com, api.minecraftservices.com, sessionserver.mojang.com, launchermeta.mojang.com, piston-meta.mojang.com, piston-data.mojang.com, libraries.minecraft.net, resources.download.minecraft.net and skin/avatar endpoints) for login, version downloads and skins; Java 8 runtime download servers (Azul Zulu API and GitHub/Adoptium fallback) for %APPDATA%\Com-Client\jre; and Minecraft server addresses that you add in the Servers tab (TCP status ping). Discord status uses only the local Discord IPC pipe on your PC. Like any internet connection, these services can see your IP address and that a request was made. Their own privacy rules apply.
 
-8.3 Com stores its files only on your computer, separated from .minecraft, inside %APPDATA%\Com-Client: config (settings.json, DPAPI-encrypted accounts.dat, servers.json, mod_state.json, optional auth.json), avatars (cached player heads), game (saves, resourcepacks, shaderpacks, screenshots, options.txt, servers.dat, com-profiles.json), versions (1.7.10 and 1.8.9), assets, libraries, mods, jre, downloads, logs and crash-reports.
+8.3 Com stores its files only on your computer, separated from .minecraft, inside %APPDATA%\Com-Client: config (settings.json, DPAPI-encrypted accounts.dat, servers.json, mod_state.json, optional auth.json), avatars (cached player heads), game (saves, resourcepacks, shaderpacks, screenshots, options.txt, servers.dat, com-profiles.json, com-waypoints.json, com-optimizer.properties), versions (1.7.10 and 1.8.9), assets, libraries, core, jre, downloads, logs and crash-reports.
 
 8.4 When Com downloads an update, it saves the new Com Setup program in %TEMP%\Com-temp and removes it after the update. Crash reports stay on your computer and are never sent automatically.
 
