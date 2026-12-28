@@ -1,0 +1,492 @@
+#include "launcher/minecraft.h"
+
+#include "launcher/auth.h"
+#include "launcher/http.h"
+#include "launcher/jre.h"
+#include "launcher/mod_updater.h"
+#include "launcher/process.h"
+#include "launcher/servers.h"
+#include "launcher/sha.h"
+#include "launcher/updater.h"
+#include "shared/files.h"
+#include "shared/paths.h"
+#include "shared/version.h"
+#include "shared/zip.h"
+
+namespace minecraft {
+
+namespace {
+
+using mod_updater::Component;
+
+constexpr char MANIFEST_URL[] = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+
+bool rule_allows_windows(const json::Value& rules) {
+    if (!rules.is_array()) {
+        return true;
+    }
+    bool allow = false;
+    for (const json::Value& r : rules.items()) {
+        const json::Value& os_name = r["os"]["name"];
+        if (!os_name.is_string() || os_name.str() == "windows") {
+            allow = r["action"].str("disallow") == "allow";
+        }
+    }
+    return allow;
+}
+
+std::string find_debug_dir() {
+    if (updater::is_installed_copy()) {
+        return {};
+    }
+    for (const std::string& dir : files::ancestor_dirs(files::self_exe(), 4)) {
+        if (files::is_dir(files::join(dir, "mod")) && files::is_dir(files::join(dir, "builds"))) {
+            std::string dbg = files::join(dir, "debugging");
+            files::create_dirs(dbg);
+            return dbg;
+        }
+    }
+    return {};
+}
+
+std::string ensure_file(const std::string& path, const std::string& url, const std::string& expected_sha1) {
+    if (files::exists(path)) {
+        if (expected_sha1.empty()) {
+            return {};
+        }
+        auto cur = files::read(path);
+        if (cur && text::iequals(sha1_hex(*cur), expected_sha1)) {
+            return {};
+        }
+    }
+    auto bytes = http::get_bytes(url);
+    if (!bytes) {
+        return bytes.error;
+    }
+    if (!expected_sha1.empty() && !text::iequals(sha1_hex(*bytes), expected_sha1)) {
+        return "SHA-1 mismatch for " + path;
+    }
+    if (auto parent = files::parent(path)) {
+        if (DWORD err = files::create_dirs(*parent)) {
+            return files::os_error(err);
+        }
+    }
+    DWORD err = files::write(path, *bytes);
+    return err ? files::os_error(err) : std::string();
+}
+
+void run_custom_cmd(const std::string& cmd, const std::string& version_id, const std::string& game_dir) {
+    std::string trimmed(text::trim(cmd));
+    if (trimmed.empty()) {
+        return;
+    }
+    ProcessSpec spec;
+    spec.program = "cmd";
+    spec.args = {"/C", trimmed};
+    spec.env = {{"INST_ID", version_id}, {"INST_DIR", game_dir}, {"INST_NAME", "Com " + version_id}};
+    if (auto process = spawn_process(spec)) {
+        wait_process(*process);
+    }
+}
+
+const char* mod_tweaker(const std::string& version_id) {
+    return version_id == "1.8.9" ? "dev.elistrr.com.v1_8_9.ComTweaker" : "dev.elistrr.com.v1_7_10.ComTweaker";
+}
+
+const char* optimizer_tweaker(const std::string& version_id) {
+    return version_id == "1.8.9" ? "dev.elistrr.optimizer.v1_8_9.OptimizerTweaker" : "dev.elistrr.optimizer.v1_7_10.OptimizerTweaker";
+}
+
+class LaunchJob {
+public:
+    LaunchJob(LaunchRequest request, const EventChannel& tx)
+        : id_(std::move(request.version_id)),
+          settings_(std::move(request.settings)),
+          account_(std::move(request.account)),
+          server_addr_(std::move(request.server_addr)),
+          tx_(tx) {}
+
+    void run() {
+        if (DWORD err = paths::ensure_data_layout()) {
+            fail("Data folder error: " + files::os_error(err));
+            return;
+        }
+        if (!refresh_session() || !prepare_java() || !load_version_json() || !download_client() || !download_libraries()) {
+            return;
+        }
+        download_assets();
+        prepare_tweakers();
+        prepare_game_dir();
+        std::vector<std::string> args = build_args();
+        status("Launching Minecraft " + id_ + "...");
+        start_and_wait(args);
+    }
+
+private:
+    void status(const std::string& text) const { tx_.send(events::Status{text}); }
+
+    bool fail(const std::string& message) const {
+        tx_.send(events::GameState{HeroState::Error, message});
+        return false;
+    }
+
+    bool fail_with_toast(const char* title, const std::string& message) const {
+        tx_.send(events::Toast{title, message});
+        return fail(message);
+    }
+
+    bool refresh_session() {
+        if (account_.refresh_token.empty()) {
+            return true;
+        }
+        status("Refreshing Microsoft session...");
+        auto fresh = auth::refresh_account(account_);
+        if (!fresh) {
+            return fail_with_toast("Session expired", fresh.error);
+        }
+        account_ = *fresh;
+        tx_.send(events::MsTokenRefreshed{account_});
+        return true;
+    }
+
+    bool prepare_java() {
+        auto exe = ensure_jre8([this](const std::string& s) { status(s); });
+        if (!exe) {
+            return fail_with_toast("Java 8 error", exe.error);
+        }
+        java_exe_ = *exe;
+        return true;
+    }
+
+    bool load_version_json() {
+        status("Fetching manifest for " + id_ + "...");
+        auto manifest = http::get_json(MANIFEST_URL);
+        if (!manifest) {
+            return fail(manifest.error);
+        }
+        std::string url;
+        for (const json::Value& entry : manifest->value["versions"].items()) {
+            if (entry["id"].str() == id_) {
+                url = entry["url"].str();
+                break;
+            }
+        }
+        if (url.empty()) {
+            return fail("Version " + id_ + " not found in Mojang manifest.");
+        }
+        ver_dir_ = files::join(paths::versions_dir(), id_);
+        std::string json_path = files::join(ver_dir_, id_ + ".json");
+        if (auto res = http::get_json(url)) {
+            ver_json_ = std::move(res->value);
+            files::write(json_path, json::dump_pretty(ver_json_));
+            return true;
+        }
+        auto cached = files::read_text(json_path);
+        if (!cached) {
+            return fail("Could not download version metadata.");
+        }
+        ver_json_ = json::parse(*cached).value.value_or(json::Value());
+        return true;
+    }
+
+    bool download_client() {
+        client_jar_ = files::join(ver_dir_, id_ + ".jar");
+        const json::Value& client = ver_json_["downloads"]["client"];
+        if (!client["url"].is_string()) {
+            return true;
+        }
+        status("Verifying Minecraft " + id_ + " jar...");
+        std::string err = ensure_file(client_jar_, client["url"].str(), client["sha1"].str());
+        return err.empty() || fail(err);
+    }
+
+    std::string library_path(const json::Value& artifact) const {
+        return files::join(paths::libraries_dir(), text::replace_all(artifact["path"].str(), "/", "\\"));
+    }
+
+    static bool downloadable(const json::Value& artifact) {
+        return !artifact["path"].str().empty() && !artifact["url"].str().empty();
+    }
+
+    bool download_libraries() {
+        natives_dir_ = files::join(ver_dir_, "natives");
+        files::create_dirs(natives_dir_);
+        const auto& libs = ver_json_["libraries"].items();
+        for (size_t i = 0; i < libs.size(); ++i) {
+            const json::Value& lib = libs[i];
+            if (!rule_allows_windows(lib["rules"])) {
+                continue;
+            }
+            if (i % 5 == 0) {
+                status("Checking libraries " + std::to_string(i + 1) + "/" + std::to_string(libs.size()) + "...");
+            }
+            const json::Value& artifact = lib["downloads"]["artifact"];
+            if (downloadable(artifact)) {
+                std::string path = library_path(artifact);
+                std::string err = ensure_file(path, artifact["url"].str(), artifact["sha1"].str());
+                if (!err.empty()) {
+                    return fail(err);
+                }
+                classpath_.push_back(path);
+            }
+            if (lib["natives"]["windows"].is_string()) {
+                std::string key = text::replace_all(lib["natives"]["windows"].str(), "${arch}", "64");
+                extract_natives(lib["downloads"]["classifiers"][key]);
+            }
+        }
+        classpath_.push_back(client_jar_);
+        return true;
+    }
+
+    void extract_natives(const json::Value& artifact) const {
+        if (!downloadable(artifact)) {
+            return;
+        }
+        std::string path = library_path(artifact);
+        if (!ensure_file(path, artifact["url"].str(), artifact["sha1"].str()).empty()) {
+            return;
+        }
+        if (auto data = files::read(path)) {
+            zip::extract(*data, natives_dir_, [](const std::string& name) {
+                return name.starts_with("META-INF/") ? std::nullopt : std::optional(name);
+            });
+        }
+    }
+
+    void download_assets() {
+        const json::Value& index = ver_json_["assetIndex"];
+        asset_index_ = index["id"].str(id_);
+        if (index["url"].str().empty()) {
+            return;
+        }
+        std::string index_path = files::join(paths::assets_dir(), "indexes\\" + asset_index_ + ".json");
+        status("Downloading asset index...");
+        if (!ensure_file(index_path, index["url"].str(), index["sha1"].str()).empty()) {
+            return;
+        }
+        auto raw = files::read_text(index_path);
+        auto parsed = raw ? json::parse(*raw).value : std::nullopt;
+        if (!parsed) {
+            return;
+        }
+        std::string objects_dir = files::join(paths::assets_dir(), "objects");
+        const auto& objects = (*parsed)["objects"].fields();
+        for (size_t i = 0; i < objects.size(); ++i) {
+            std::string hash = objects[i].second["hash"].str();
+            if (hash.size() < 2) {
+                continue;
+            }
+            std::string prefix = hash.substr(0, 2);
+            std::string path = files::join(files::join(objects_dir, prefix), hash);
+            if (files::exists(path)) {
+                continue;
+            }
+            if (i % 15 == 0) {
+                status("Downloading assets " + std::to_string(i + 1) + "/" + std::to_string(objects.size()) + "...");
+            }
+            ensure_file(path, "https://resources.download.minecraft.net/" + prefix + "/" + hash, hash);
+        }
+    }
+
+    bool on_classpath(const std::string& path) const {
+        return std::find(classpath_.begin(), classpath_.end(), path) != classpath_.end();
+    }
+
+    void prepare_tweakers() {
+        StatusFn report = [this](const std::string& s) { status(s); };
+        auto mod_jar = mod_updater::ensure_jar(Component::Mod, id_, report);
+        auto optimizer_jar = mod_updater::ensure_jar(Component::Optimizer, id_, report);
+        has_mod_ = mod_jar.has_value();
+        main_class_ = ver_json_["mainClass"].str("net.minecraft.client.main.Main");
+        if (mod_jar || optimizer_jar) {
+            std::string wrapper = files::join(paths::libraries_dir(), version::LAUNCHWRAPPER_REL_PATH);
+            status("Checking LaunchWrapper...");
+            if (ensure_file(wrapper, version::LAUNCHWRAPPER_URL, version::LAUNCHWRAPPER_SHA1).empty()) {
+                if (!on_classpath(wrapper)) {
+                    classpath_.insert(classpath_.begin(), wrapper);
+                }
+                if (optimizer_jar) {
+                    classpath_.insert(classpath_.begin(), *optimizer_jar);
+                }
+                if (mod_jar) {
+                    classpath_.insert(classpath_.begin(), *mod_jar);
+                    tweaks_.push_back(mod_tweaker(id_));
+                }
+                if (optimizer_jar) {
+                    tweaks_.push_back(optimizer_tweaker(id_));
+                }
+                main_class_ = "net.minecraft.launchwrapper.Launch";
+            }
+        }
+        if (id_ == "1.7.10") {
+            std::string jna = files::join(paths::libraries_dir(), "net\\java\\dev\\jna\\jna\\3.4.0\\jna-3.4.0.jar");
+            if (files::exists(jna) && !on_classpath(jna)) {
+                classpath_.push_back(jna);
+            }
+        }
+    }
+
+    void prepare_game_dir() {
+        game_dir_ = text::trim(settings_.game_dir).empty() ? paths::game_dir() : settings_.game_dir;
+        files::create_dirs(game_dir_);
+        run_custom_cmd(settings_.pre_launch_cmd, id_, game_dir_);
+        debug_dir_ = find_debug_dir();
+    }
+
+    std::string joined_classpath() const {
+        std::string out;
+        for (const std::string& p : classpath_) {
+            out += out.empty() ? p : ";" + p;
+        }
+        return out;
+    }
+
+    std::vector<std::string> build_args() const {
+        std::vector<std::string> args;
+        std::string ram = std::to_string(std::max(settings_.ram_mb, 512u)) + "M";
+        args.push_back("-Xmx" + ram);
+        if (settings_.preallocate) {
+            args.push_back("-Xms" + ram);
+        }
+        if (settings_.intel_perf_flag) {
+            args.push_back("-XX:+UseG1GC");
+        }
+        for (std::string& tok : text::split_whitespace(settings_.jvm_args)) {
+            args.push_back(std::move(tok));
+        }
+        args.push_back(std::string("-Dcom.launcher.version=") + version::APP_VERSION);
+        args.push_back("-Dcom.mc.version=" + id_);
+        if (settings_.fullscreen && has_mod_) {
+            args.push_back("-Dorg.lwjgl.opengl.Window.undecorated=true");
+        }
+        if (auto tag = mod_updater::read_installed_tag(Component::Mod, id_)) {
+            args.push_back("-Dcom.mod.version=" + *tag);
+        }
+        if (auto tag = mod_updater::read_installed_tag(Component::Optimizer, id_)) {
+            args.push_back("-Dcom.optimizer.version=" + *tag);
+        }
+        args.push_back("-Dcom.account.name=" + account_.username);
+        args.push_back("-Dcom.account.uuid=" + account_.uuid);
+        std::string avatar = files::join(paths::avatars_dir(), account_.uuid + ".bgra");
+        if (files::is_file(avatar)) {
+            args.push_back("-Dcom.avatar.path=" + avatar);
+        }
+        if (!debug_dir_.empty()) {
+            args.push_back("-Dcom.debug.log=" + files::join(debug_dir_, "com-mod-" + id_ + ".log"));
+            args.push_back("-Dcom.optimizer.log=" + files::join(debug_dir_, "com-optimizer-" + id_ + ".log"));
+        }
+        args.push_back("-Djava.library.path=" + natives_dir_);
+        args.push_back("-cp");
+        args.push_back(joined_classpath());
+        args.push_back(main_class_);
+        add_game_args(args);
+        return args;
+    }
+
+    void add_game_args(std::vector<std::string>& args) const {
+        std::string filled = ver_json_["minecraftArguments"].str();
+        const std::pair<const char*, std::string> tokens[] = {
+            {"${auth_player_name}", account_.username},
+            {"${version_name}", id_},
+            {"${game_directory}", game_dir_},
+            {"${assets_root}", paths::assets_dir()},
+            {"${assets_index_name}", asset_index_},
+            {"${auth_uuid}", account_.uuid},
+            {"${auth_access_token}", account_.access_token},
+            {"${user_properties}", "{}"},
+            {"${user_type}", "msa"},
+        };
+        for (std::string& tok : text::split_whitespace(filled)) {
+            for (const auto& [name, value] : tokens) {
+                tok = text::replace_all(std::move(tok), name, value);
+            }
+            args.push_back(std::move(tok));
+        }
+        for (const char* tweak : tweaks_) {
+            args.push_back("--tweakClass");
+            args.push_back(tweak);
+        }
+        if (settings_.fullscreen && !has_mod_) {
+            args.push_back("--fullscreen");
+        } else {
+            bool borderless = settings_.fullscreen;
+            args.push_back("--width");
+            args.push_back(borderless ? std::to_string(std::max(GetSystemMetrics(SM_CXSCREEN), 640)) : std::to_string(std::max(settings_.res_width, 320u)));
+            args.push_back("--height");
+            args.push_back(borderless ? std::to_string(std::max(GetSystemMetrics(SM_CYSCREEN), 480)) : std::to_string(std::max(settings_.res_height, 240u)));
+        }
+        if (server_addr_) {
+            servers::HostPort target = servers::split_host_port(*server_addr_);
+            args.push_back("--server");
+            args.push_back(target.host);
+            args.push_back("--port");
+            args.push_back(std::to_string(target.port));
+        }
+    }
+
+    void start_and_wait(const std::vector<std::string>& args) const {
+        std::string java = java_exe_;
+        if (auto bin = files::parent(java_exe_)) {
+            std::string javaw = files::join(*bin, "javaw.exe");
+            java = files::is_file(javaw) ? javaw : java;
+        }
+        ProcessSpec spec;
+        spec.program = text::trim(settings_.wrapper_cmd);
+        if (spec.program.empty()) {
+            spec.program = java;
+        } else {
+            spec.args.push_back(java);
+        }
+        spec.args.insert(spec.args.end(), args.begin(), args.end());
+        spec.cwd = game_dir_;
+        spec.flags = CREATE_NO_WINDOW;
+        spec.redirect = true;
+        if (!debug_dir_.empty()) {
+            spec.output_file = files::join(debug_dir_, "mc-" + id_ + ".log");
+        }
+        auto process = spawn_process(spec);
+        if (!process) {
+            fail("Failed to start Java: " + process.error);
+            return;
+        }
+        tx_.send(events::GameState{HeroState::Running, "Running Minecraft " + id_});
+        DWORD code = wait_process(*process);
+        run_custom_cmd(settings_.post_exit_cmd, id_, game_dir_);
+        if (code == 0) {
+            tx_.send(events::GameState{HeroState::Idle, "Launch game to view details."});
+        } else {
+            tx_.send(events::GameState{HeroState::Crashed, "Minecraft exited with code " + std::to_string(static_cast<int32_t>(code)) + "."});
+        }
+    }
+
+    std::string id_;
+    Settings settings_;
+    Account account_;
+    std::optional<std::string> server_addr_;
+    const EventChannel& tx_;
+
+    std::string java_exe_;
+    std::string ver_dir_;
+    std::string natives_dir_;
+    std::string client_jar_;
+    std::string game_dir_;
+    std::string debug_dir_;
+    std::string asset_index_;
+    std::string main_class_;
+    json::Value ver_json_;
+    std::vector<std::string> classpath_;
+    std::vector<const char*> tweaks_;
+    bool has_mod_ = false;
+};
+
+}
+
+void run_launch(LaunchRequest request, const EventChannel& tx) {
+    LaunchJob(std::move(request), tx).run();
+}
+
+void spawn_launch(LaunchRequest request, EventChannel tx) {
+    std::thread([request = std::move(request), tx = std::move(tx)]() mutable { run_launch(std::move(request), tx); }).detach();
+}
+
+}

@@ -1,8 +1,0 @@
-[package]
-name = "com-shared"
-version = "0.1.0"
-edition = "2021"
-
-[dependencies]
-miniz_oxide = "0.9"
-png = "0.18"

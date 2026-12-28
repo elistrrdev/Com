@@ -1,0 +1,75 @@
+#pragma once
+
+#include "launcher/discord.h"
+#include "launcher/events.h"
+#include "launcher/renderer.h"
+#include "launcher/tray.h"
+#include "launcher/ui_state.h"
+
+struct MousePoint {
+    float x = 0.0f;
+    float y = 0.0f;
+    float w = 0.0f;
+    float h = 0.0f;
+};
+
+class App {
+public:
+    App(HWND hwnd, uint32_t dpi, UiState state, Renderer renderer);
+
+    UINT taskbar_created_msg() const { return tray_.taskbar_created_msg(); }
+    void restore_tray() { tray_.restore(); }
+    void show_tray_menu() const { tray_.show_menu(); }
+
+    void paint();
+    void resize(uint32_t w, uint32_t h);
+    void set_dpi(uint32_t dpi, uint32_t w, uint32_t h);
+
+    void tick();
+    void drain_events();
+    void tray_command(UINT cmd);
+
+    void mouse_move(LPARAM lp);
+    void mouse_leave();
+    void mouse_down(LPARAM lp);
+    void mouse_up();
+    void mouse_wheel(float notches);
+    bool key_down(WPARAM key);
+    void type_char(wchar_t ch);
+
+private:
+    void redraw() const;
+    MousePoint mouse_point(LPARAM lp) const;
+
+    void click(Hit hit, const MousePoint& at);
+    void click_accounts(Hit hit);
+    void click_servers(Hit hit);
+    void click_settings(Hit hit, const MousePoint& at);
+    void click_reset(Hit hit);
+    void click_about(Hit hit);
+
+    bool handle_event(AppEvent& ev);
+    bool on_game_state(const events::GameState& ev);
+    void on_signed_in(const Account& account);
+
+    void set_tab(Tab tab);
+    void set_settings_sub(SettingsSub sub);
+    void start_login();
+    void start_launch(std::optional<std::string> server_addr);
+    void add_server_from_input();
+    void ping_servers();
+    void show_version_presence();
+    void update_ram(const MousePoint& at);
+    std::string* focused_text();
+    bool numeric_field_focused() const;
+    void edit_number(char ch, bool backspace);
+
+    HWND hwnd_;
+    uint32_t dpi_;
+    UiState state_;
+    Renderer renderer_;
+    Tray tray_;
+    DiscordRpc discord_;
+    EventChannel events_;
+    bool tracking_mouse_ = false;
+};

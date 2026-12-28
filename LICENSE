@@ -2,7 +2,7 @@ Com END USER LICENSE AGREEMENT AND TERMS OF USE
 
 Copyright (c) 2026 elistrrdev. All rights reserved.
 
-Last updated: December 27, 2026
+Last updated: December 28, 2026
 
 PLEASE READ THIS AGREEMENT CAREFULLY BEFORE INSTALLING OR USING Com. BY CLICKING "I ACCEPT", BY INSTALLING, COPYING, STARTING OR OTHERWISE USING Com, YOU AGREE TO BE BOUND BY THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT INSTALL OR USE Com, CANCEL THE SETUP AND DELETE ALL COPIES OF Com IN YOUR POSSESSION.
 
@@ -133,7 +133,7 @@ Where a law that cannot be excluded allows you to do any of the above (for examp
 
 9.4 Com may stop working with older versions of Windows or with changes made by Mojang Studios or Microsoft. The Developer does not promise that any version of Com will keep working for any period of time.
 
-9.5 Automatic updates. When Com starts, an installed copy checks the official Com releases on GitHub (https://github.com/elistrrdev/Com/releases) for a newer version. If there is one, Com downloads the Com Setup program of that version, verifies it, closes itself and runs the Setup program, which installs the update into C:\Program Files\Com-Client (including the latest LICENSE.txt fetched from GitHub) and starts Com again. Only an installed copy of Com updates itself.
+9.5 Automatic updates. When Com starts, an installed copy checks the official Com releases on GitHub (https://github.com/elistrrdev/Com/releases) for a newer version. If there is one, Com downloads the Com Setup program of that version, compares it with the SHA-256 checksum that GitHub publishes for the release file, closes itself and runs the Setup program, which installs the update into C:\Program Files\Com-Client (including the latest LICENSE.txt fetched from GitHub) and starts Com again. If the checksum is missing or does not match, the update is not installed. Only an installed copy of Com updates itself.
 
 
 10. EARLY VERSIONS
@@ -246,12 +246,12 @@ BY CLICKING "I ACCEPT", OR BY INSTALLING OR USING Com, YOU CONFIRM THAT YOU HAVE
 
 APPENDIX A - THIRD-PARTY NOTICES
 
-The following third-party components, fonts and Rust crates are used by Com.
+The following third-party components, fonts and code are used by Com.
 
 
 A.1 Microsoft Windows components
 
-Com uses programming interfaces that are part of Microsoft Windows (for example Win32, Common Controls, DWM, WinHTTP, DPAPI and the Windows Shell). These are part of your Windows installation, are not included in Com, and are licensed to you by Microsoft under the Windows license terms.
+Com uses programming interfaces that are part of Microsoft Windows (for example Win32, Common Controls, DWM, Direct2D, DirectWrite, the Windows Imaging Component, WinHTTP, DPAPI and the Windows Shell). These are part of your Windows installation, are not included in Com, and are licensed to you by Microsoft under the Windows license terms.
 
 
 A.2 Barlow font (Regular, Medium, SemiBold, Bold, ExtraBold)
@@ -298,19 +298,33 @@ DISCLAIMER
 THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
 
 
-A.3 Third-party Rust crates
+A.3 Microsoft Visual C++ runtime library
 
-Com is built with the following direct third-party Rust crates (along with their transitive dependencies), each licensed by its respective authors:
+Copyright (c) Microsoft Corporation. All rights reserved.
 
-- windows (Microsoft) - MIT OR Apache-2.0
-- miniz_oxide (Frommi and contributors) - MIT OR Zlib OR Apache-2.0
-- png (The image-rs Developers) - MIT OR Apache-2.0
-- qrcode (kennytm and contributors) - MIT OR Apache-2.0
-- serde (Erick Tryzelaar, David Tolnay and contributors) - MIT OR Apache-2.0
-- serde_json (Erick Tryzelaar, David Tolnay and contributors) - MIT OR Apache-2.0
-- embed-resource (build-time only) - MIT
+Com is written in C++ and contains parts of the Microsoft Visual C++ runtime library, which are linked into Com.exe and Com-Installer.exe and are distributed under the Microsoft Visual Studio license terms.
 
-Full license texts for these crates are available in their respective repositories on crates.io and GitHub.
+
+A.4 QR Code generator library (Project Nayuki)
+
+The QR code encoder in Com is based on the algorithms of the QR Code generator library.
+
+Copyright (c) Project Nayuki (https://www.nayuki.io/page/qr-code-generator-library)
+Licensed under the MIT License:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+A.5 puff (zlib)
+
+Parts of the decompression code in Com are based on puff, which is part of zlib (https://zlib.net). The code was changed for Com and is not the original software.
+
+Copyright (c) 2002-2013 Mark Adler
+Licensed under the zlib License.
 
 
 End of the Com End User License Agreement and Terms of Use.
