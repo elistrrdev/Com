@@ -181,7 +181,7 @@ void Painter::draw_release_card() {
     fill_rr(card_rr, colors::SECONDARY, 0.08f);
     stroke_rr(card_rr, colors::BORDER);
     put_text(std::string("Launcher v") + version::APP_VERSION, fmt_.title, rect(42.0f, 294.0f, w_ - 220.0f, 34.0f), colors::TEXT_PRIMARY);
-    put_text("25 DEC 2026", fmt_.small_right, rect(w_ - 190.0f, 294.0f, 148.0f, 28.0f), colors::TEXT_MUTED);
+    put_text("29 DEC 2026", fmt_.small_right, rect(w_ - 190.0f, 294.0f, 148.0f, 28.0f), colors::TEXT_MUTED);
     put_text(
         "Welcome to Com!\n\nThis build includes the full Com Client launcher: Microsoft OAuth2 device code login with DPAPI storage, live server ping and servers.dat sync, managed Java 8, Mojang 1.7.10/1.8.9 downloads, Discord Rich Presence, and silent GitHub tag auto-updates.\n\nClick the arrow on the launch button to switch between 1.8.9 and 1.7.10.",
         fmt_.body,
