@@ -21,6 +21,33 @@ using mod_updater::Component;
 
 constexpr char MANIFEST_URL[] = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 
+constexpr char LOG_CONFIG[] = R"xml(<?xml version="1.0" encoding="UTF-8"?>
+<Configuration status="WARN">
+    <Appenders>
+        <Console name="SysOut" target="SYSTEM_OUT">
+            <PatternLayout pattern="[%d{HH:mm:ss}] [%t/%level]: %msg%n" />
+        </Console>
+        <RollingRandomAccessFile name="File" fileName="logs/latest.log" filePattern="logs/%d{yyyy-MM-dd}-%i.log.gz">
+            <PatternLayout pattern="[%d{HH:mm:ss}] [%t/%level]: %msg%n" />
+            <Policies>
+                <TimeBasedTriggeringPolicy />
+                <OnStartupTriggeringPolicy />
+            </Policies>
+        </RollingRandomAccessFile>
+    </Appenders>
+    <Loggers>
+        <Root level="info">
+            <filters>
+                <MarkerFilter marker="NETWORK_PACKETS" onMatch="DENY" onMismatch="NEUTRAL" />
+                <RegexFilter regex="(?s).*\$\{[^}]*\}.*" onMatch="DENY" onMismatch="NEUTRAL" />
+                <RegexFilter regex="(?s).*Session ID is.*" onMatch="DENY" onMismatch="NEUTRAL" />
+            </filters>
+            <AppenderRef ref="SysOut" />
+            <AppenderRef ref="File" />
+        </Root>
+    </Loggers>
+</Configuration>)xml";
+
 bool rule_allows_windows(const json::Value& rules) {
     if (!rules.is_array()) {
         return true;
@@ -111,7 +138,7 @@ public:
             fail("Data folder error: " + files::os_error(err));
             return;
         }
-        if (!refresh_session() || !prepare_java() || !load_version_json() || !download_client() || !download_libraries()) {
+        if (!write_log_config() || !refresh_session() || !prepare_java() || !load_version_json() || !download_client() || !download_libraries()) {
             return;
         }
         download_assets();
@@ -133,6 +160,12 @@ private:
     bool fail_with_toast(const char* title, const std::string& message) const {
         tx_.send(events::Toast{title, message});
         return fail(message);
+    }
+
+    bool write_log_config() {
+        log_config_ = files::join(paths::config_dir(), "log4j2.xml");
+        DWORD err = files::write(log_config_, std::string_view(LOG_CONFIG));
+        return err == ERROR_SUCCESS || fail("Log config error: " + files::os_error(err));
     }
 
     bool refresh_session() {
@@ -354,6 +387,7 @@ private:
         for (std::string& tok : text::split_whitespace(settings_.jvm_args)) {
             args.push_back(std::move(tok));
         }
+        args.push_back("-Dlog4j.configurationFile=" + log_config_);
         args.push_back(std::string("-Dcom.launcher.version=") + version::APP_VERSION);
         args.push_back("-Dcom.mc.version=" + id_);
         if (settings_.fullscreen && has_mod_) {
@@ -465,6 +499,7 @@ private:
     std::optional<std::string> server_addr_;
     const EventChannel& tx_;
 
+    std::string log_config_;
     std::string java_exe_;
     std::string ver_dir_;
     std::string natives_dir_;
