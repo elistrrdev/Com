@@ -1,4 +1,5 @@
 #include "launcher/app.h"
+#include "launcher/options_sync.h"
 #include "launcher/servers.h"
 #include "launcher/window.h"
 #include "shared/files.h"
@@ -147,7 +148,7 @@ void App::click_servers(Hit hit) {
         add_server_from_input();
         break;
     case Hit::SrvSync:
-        if (DWORD err = servers::write_servers_dat(state_.servers)) {
+        if (DWORD err = servers::write_servers_dat(state_.servers, state_.settings.active_game_dir())) {
             state_.push_toast("Sync failed", files::os_error(err));
         } else {
             state_.push_toast("Synced", "Updated game\\servers.dat");
@@ -306,8 +307,8 @@ void App::click_reset(Hit hit) {
         state_.push_toast("Config reset", "Game settings restored to default");
         break;
     case Hit::ResetGameCfg:
-        files::remove(files::join(paths::game_dir(), "options.txt"));
-        state_.push_toast("Game settings reset", "options.txt cleared");
+        options_sync::reset(state_.settings.active_game_dir());
+        state_.push_toast("Game settings reset", "Cleared for both versions");
         break;
     case Hit::ResetAssets:
         clear_dir(paths::assets_dir());
@@ -365,10 +366,10 @@ void App::click_about(Hit hit) {
         open_target(version::REPO_URL);
         break;
     case Hit::AboutLogsDir:
-        open_dir(paths::logs_dir());
+        open_dir(files::join(state_.settings.active_game_dir(), "logs"));
         break;
     case Hit::AboutLogsLatest: {
-        std::string latest = files::join(paths::logs_dir(), "latest.log");
+        std::string latest = files::join(state_.settings.active_game_dir(), "logs\\latest.log");
         if (files::exists(latest)) {
             open_target(latest);
         } else {

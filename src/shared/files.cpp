@@ -237,6 +237,15 @@ DWORD write(std::string_view path, std::string_view data) {
     return write(path, data.data(), data.size());
 }
 
+bool write_atomic(std::string_view path, std::string_view data) {
+    std::string temp = std::string(path) + ".tmp";
+    if (write(temp, data) == ERROR_SUCCESS && rename(temp, path)) {
+        return true;
+    }
+    remove(temp);
+    return false;
+}
+
 bool copy(std::string_view from, std::string_view to) {
     return CopyFileW(native(from).c_str(), native(to).c_str(), FALSE) != 0;
 }

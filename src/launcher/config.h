@@ -28,6 +28,7 @@ struct Settings {
     Settings();
     static Settings load();
     void save() const;
+    std::string active_game_dir() const;
     void reset_game();
     void reset_launcher();
 };

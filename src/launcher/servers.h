@@ -12,6 +12,6 @@ struct HostPort {
 
 HostPort split_host_port(std::string_view addr);
 void spawn_ping_all(const std::vector<ServerEntry>& list, const std::string& version_id, const EventChannel& tx);
-DWORD write_servers_dat(const std::vector<ServerEntry>& list);
+DWORD write_servers_dat(const std::vector<ServerEntry>& list, const std::string& game_dir);
 
 }

@@ -119,6 +119,10 @@ void Settings::reset_game() {
     save();
 }
 
+std::string Settings::active_game_dir() const {
+    return text::trim(game_dir).empty() ? paths::game_dir() : game_dir;
+}
+
 void Settings::reset_launcher() {
     Settings def;
     on_game_launch = def.on_game_launch;

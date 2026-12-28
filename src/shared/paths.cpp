@@ -30,7 +30,6 @@ std::string libraries_dir() { return under_root("libraries"); }
 std::string jre_dir() { return under_root("jre"); }
 std::string java8_dir() { return under_root("jre\\java8"); }
 std::string downloads_dir() { return under_root("downloads"); }
-std::string logs_dir() { return under_root("logs"); }
 std::string core_dir() { return under_root("core"); }
 std::string avatars_dir() { return under_root("avatars"); }
 std::string temp_dir() { return files::join(files::temp_dir(), "Com-temp"); }

@@ -4,6 +4,7 @@
 #include "launcher/http.h"
 #include "launcher/jre.h"
 #include "launcher/mod_updater.h"
+#include "launcher/options_sync.h"
 #include "launcher/process.h"
 #include "launcher/servers.h"
 #include "launcher/sha.h"
@@ -41,6 +42,7 @@ constexpr char LOG_CONFIG[] = R"xml(<?xml version="1.0" encoding="UTF-8"?>
                 <MarkerFilter marker="NETWORK_PACKETS" onMatch="DENY" onMismatch="NEUTRAL" />
                 <RegexFilter regex="(?s).*\$\{[^}]*\}.*" onMatch="DENY" onMismatch="NEUTRAL" />
                 <RegexFilter regex="(?s).*Session ID is.*" onMatch="DENY" onMismatch="NEUTRAL" />
+                <RegexFilter regex="@Mixin target .* is public in .* and should be specified in value" onMatch="DENY" onMismatch="NEUTRAL" />
             </filters>
             <AppenderRef ref="SysOut" />
             <AppenderRef ref="File" />
@@ -117,11 +119,11 @@ void run_custom_cmd(const std::string& cmd, const std::string& version_id, const
 }
 
 const char* mod_tweaker(const std::string& version_id) {
-    return version_id == "1.8.9" ? "dev.elistrr.com.v1_8_9.ComTweaker" : "dev.elistrr.com.v1_7_10.ComTweaker";
+    return version_id == "1.8.9" ? "dev.elistrr.com.tweak.v1_8_9.ComTweaker" : "dev.elistrr.com.tweak.v1_7_10.ComTweaker";
 }
 
 const char* optimizer_tweaker(const std::string& version_id) {
-    return version_id == "1.8.9" ? "dev.elistrr.optimizer.v1_8_9.OptimizerTweaker" : "dev.elistrr.optimizer.v1_7_10.OptimizerTweaker";
+    return version_id == "1.8.9" ? "dev.elistrr.optimizer.tweak.v1_8_9.OptimizerTweaker" : "dev.elistrr.optimizer.tweak.v1_7_10.OptimizerTweaker";
 }
 
 class LaunchJob {
@@ -143,6 +145,10 @@ public:
         }
         download_assets();
         prepare_tweakers();
+        if (id_ == "1.7.10" && !has_mod_) {
+            fail_with_toast("Com-Mod is missing", "1.7.10 needs Com-Mod to keep its worlds separate. Check your internet connection and try again.");
+            return;
+        }
         prepare_game_dir();
         std::vector<std::string> args = build_args();
         status("Launching Minecraft " + id_ + "...");
@@ -329,7 +335,6 @@ private:
         StatusFn report = [this](const std::string& s) { status(s); };
         auto mod_jar = mod_updater::ensure_jar(Component::Mod, id_, report);
         auto optimizer_jar = mod_updater::ensure_jar(Component::Optimizer, id_, report);
-        has_mod_ = mod_jar.has_value();
         main_class_ = ver_json_["mainClass"].str("net.minecraft.client.main.Main");
         if (mod_jar || optimizer_jar) {
             std::string wrapper = files::join(paths::libraries_dir(), version::LAUNCHWRAPPER_REL_PATH);
@@ -348,6 +353,7 @@ private:
                 if (optimizer_jar) {
                     tweaks_.push_back(optimizer_tweaker(id_));
                 }
+                has_mod_ = mod_jar.has_value();
                 main_class_ = "net.minecraft.launchwrapper.Launch";
             }
         }
@@ -360,8 +366,9 @@ private:
     }
 
     void prepare_game_dir() {
-        game_dir_ = text::trim(settings_.game_dir).empty() ? paths::game_dir() : settings_.game_dir;
+        game_dir_ = settings_.active_game_dir();
         files::create_dirs(game_dir_);
+        options_sync::prepare(game_dir_, id_);
         run_custom_cmd(settings_.pre_launch_cmd, id_, game_dir_);
         debug_dir_ = find_debug_dir();
     }

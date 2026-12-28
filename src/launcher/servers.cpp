@@ -198,7 +198,7 @@ void spawn_ping_all(const std::vector<ServerEntry>& list, const std::string& ver
     }
 }
 
-DWORD write_servers_dat(const std::vector<ServerEntry>& list) {
+DWORD write_servers_dat(const std::vector<ServerEntry>& list, const std::string& game_dir) {
     Bytes out;
     out.push_back(10);
     put_nbt_str(out, "");
@@ -213,11 +213,10 @@ DWORD write_servers_dat(const std::vector<ServerEntry>& list) {
         out.push_back(0);
     }
     out.push_back(0);
-    std::string dir = paths::game_dir();
-    if (DWORD err = files::create_dirs(dir)) {
+    if (DWORD err = files::create_dirs(game_dir)) {
         return err;
     }
-    return files::write(files::join(dir, "servers.dat"), out);
+    return files::write(files::join(game_dir, "servers.dat"), out);
 }
 
 }
