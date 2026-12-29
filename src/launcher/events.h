@@ -45,6 +45,7 @@ struct ServerPing {
     std::string address;
     bool reachable = false;
     std::optional<uint32_t> online;
+    std::string icon;
 };
 
 struct GameState {

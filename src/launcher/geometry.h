@@ -25,9 +25,24 @@ inline D2D1_RECT_F ram_slider_rect(float w, float scroll) {
 
 inline constexpr float FOOTER_H = 38.0f;
 inline constexpr float SERVERS_TOP = 130.0f;
-inline constexpr float SERVER_ROW_H = 126.0f;
+inline constexpr float SERVER_ROW_H = 64.0f;
+inline constexpr float SERVER_ROW_STEP = 72.0f;
 
-inline D2D1_RECT_F server_card_rect(size_t index, float w, float scroll) {
-    float card_w = (w - 40.0f - 16.0f * 2.0f) / 3.0f;
-    return rect(20.0f + static_cast<float>(index % 3) * (card_w + 16.0f), 140.0f + static_cast<float>(index / 3) * SERVER_ROW_H - scroll, card_w, 110.0f);
+inline D2D1_RECT_F server_row_rect(size_t row, float w, float scroll) {
+    return rect(20.0f, 136.0f + static_cast<float>(row) * SERVER_ROW_STEP - scroll, w - 40.0f, SERVER_ROW_H);
+}
+
+struct ServerEditorLayout {
+    D2D1_RECT_F name;
+    D2D1_RECT_F address;
+    D2D1_RECT_F save;
+    D2D1_RECT_F cancel;
+};
+
+inline ServerEditorLayout server_editor_layout(const D2D1_RECT_F& row) {
+    float y = row.top + 15.0f;
+    float cancel_x = row.right - 15.0f - 76.0f;
+    float save_x = cancel_x - 8.0f - 76.0f;
+    float field_w = (save_x - 12.0f - row.left - 15.0f - 8.0f) * 0.5f;
+    return {rect(row.left + 15.0f, y, field_w, 34.0f), rect(row.left + 23.0f + field_w, y, field_w, 34.0f), rect(save_x, y, 76.0f, 34.0f), rect(cancel_x, y, 76.0f, 34.0f)};
 }

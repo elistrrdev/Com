@@ -4,6 +4,7 @@
 #include "launcher/integration.h"
 #include "launcher/minecraft.h"
 #include "launcher/servers.h"
+#include "launcher/servers_dat.h"
 #include "launcher/updater.h"
 #include "launcher/window.h"
 #include "shared/files.h"
@@ -48,7 +49,11 @@ float to_dip(int px, float scale) {
 App::App(HWND hwnd, uint32_t dpi, UiState state, Renderer renderer)
     : hwnd_(hwnd), dpi_(dpi), state_(std::move(state)), renderer_(std::move(renderer)), tray_(hwnd), discord_(state_.settings.discord_rpc) {
     show_version_presence();
-    ping_servers();
+    std::vector<ServerEntry> old_servers = load_old_servers();
+    if (!old_servers.empty() && servers_dat::add_missing(state_.settings.active_game_dir(), old_servers)) {
+        remove_old_servers();
+    }
+    reload_servers();
     for (const Account& acc : state_.accounts.accounts) {
         auth::spawn_avatar_fetch(acc.uuid, events_);
     }
@@ -101,6 +106,11 @@ void App::tick() {
     dirty |= count_down(state_.remove_account_confirm);
     dirty |= count_down(state_.remove_server_confirm);
     dirty |= count_down(state_.reset_confirm);
+    bool idle = state_.active_tab == Tab::Servers && !state_.server_editor;
+    if (idle && files::modified_time(servers_dat::path(state_.settings.active_game_dir())) != servers_time_) {
+        reload_servers();
+        dirty = true;
+    }
     if (dirty) {
         redraw();
     }
@@ -172,6 +182,9 @@ bool App::handle_event(AppEvent& event) {
                 if (server.address == ev.address) {
                     server.online = ev.online;
                     server.ping = ev.reachable ? PingState::Online : PingState::Offline;
+                    if (server.icon.empty()) {
+                        server.icon = ev.icon;
+                    }
                 }
             }
             return false;
@@ -289,8 +302,9 @@ void App::set_tab(Tab tab) {
     state_.presets_open = false;
     state_.focused_field = TextField::None;
     state_.scroll_settings = 0.0f;
+    state_.server_editor.reset();
     if (tab == Tab::Servers) {
-        ping_servers();
+        reload_servers(true);
     }
     show_window(hwnd_);
     redraw();
@@ -345,29 +359,78 @@ void App::start_launch(std::optional<std::string> server_addr) {
     minecraft::spawn_launch({version, state_.settings, *account, std::move(server_addr)}, events_);
 }
 
-void App::add_server_from_input() {
-    std::string addr(text::trim(state_.server_input));
-    if (addr.empty()) {
+void App::reload_servers(bool ping_all) {
+    std::string dir = state_.settings.active_game_dir();
+    servers_time_ = files::modified_time(servers_dat::path(dir));
+    auto loaded = servers_dat::load(dir);
+    if (!loaded) {
+        state_.push_toast("Servers unavailable", loaded.error);
+        state_.servers.clear();
+        return;
+    }
+    for (ServerEntry& server : *loaded) {
+        for (const ServerEntry& known : state_.servers) {
+            if (known.address == server.address) {
+                server.ping = ping_all ? PingState::Checking : known.ping;
+                server.online = known.online;
+                server.icon = server.icon.empty() ? known.icon : server.icon;
+            }
+        }
+    }
+    state_.servers = std::move(*loaded);
+    state_.remove_server_confirm.reset();
+    state_.scroll_servers = std::min(state_.scroll_servers, state_.max_scroll_servers());
+    servers::spawn_pings(state_.servers, state_.settings.selected_version, events_);
+}
+
+void App::open_server_editor(std::optional<size_t> index) {
+    ServerEditor editor;
+    if (index) {
+        if (*index >= state_.servers.size()) {
+            return;
+        }
+        editor = {index, state_.servers[*index].name, state_.servers[*index].address};
+    } else {
+        state_.scroll_servers = 0.0f;
+    }
+    state_.server_editor = std::move(editor);
+    state_.remove_server_confirm.reset();
+    state_.focused_field = TextField::ServerName;
+}
+
+void App::save_server_editor() {
+    if (!state_.server_editor) {
+        return;
+    }
+    const ServerEditor& editor = *state_.server_editor;
+    ServerEntry server;
+    server.address = text::trim(editor.address);
+    server.name = text::trim(editor.name);
+    if (server.address.empty()) {
+        state_.focused_field = TextField::ServerAddr;
         state_.push_toast("Enter a server address", "Example: play.example.net");
         return;
     }
-    bool known = std::any_of(state_.servers.begin(), state_.servers.end(), [&](const ServerEntry& s) { return text::iequals(s.address, addr); });
-    if (known) {
-        state_.push_toast("Already saved", addr);
+    if (server.name.empty()) {
+        server.name = server.address;
+    }
+    bool known = std::any_of(state_.servers.begin(), state_.servers.end(), [&](const ServerEntry& s) { return text::iequals(s.address, server.address); });
+    if (!editor.index && known) {
+        state_.push_toast("Already in the list", server.address);
         return;
     }
-    state_.servers.push_back({addr.substr(0, addr.find(':')), addr, std::nullopt, PingState::Checking});
-    save_servers(state_.servers);
-    state_.server_input.clear();
-    ping_servers();
-    state_.push_toast("Server added", "Pinging server...");
+    std::string dir = state_.settings.active_game_dir();
+    auto saved = editor.index ? servers_dat::edit(dir, *editor.index, state_.servers[*editor.index], server) : servers_dat::add_missing(dir, {server});
+    if (!saved) {
+        state_.push_toast("Not saved", saved.error);
+    }
+    state_.server_editor.reset();
+    state_.focused_field = TextField::None;
+    reload_servers();
 }
 
-void App::ping_servers() {
-    for (ServerEntry& server : state_.servers) {
-        server.ping = PingState::Checking;
-    }
-    servers::spawn_ping_all(state_.servers, state_.settings.selected_version, events_);
+bool App::server_field_focused() const {
+    return state_.focused_field == TextField::ServerName || state_.focused_field == TextField::ServerAddr;
 }
 
 void App::show_version_presence() {
@@ -445,8 +508,10 @@ void App::mouse_wheel(float notches) {
 
 std::string* App::focused_text() {
     switch (state_.focused_field) {
+    case TextField::ServerName:
+        return state_.server_editor ? &state_.server_editor->name : nullptr;
     case TextField::ServerAddr:
-        return &state_.server_input;
+        return state_.server_editor ? &state_.server_editor->address : nullptr;
     case TextField::JvmArgs:
         return &state_.settings.jvm_args;
     case TextField::PreLaunch:
@@ -490,7 +555,13 @@ bool App::key_down(WPARAM key) {
     if (key == VK_ESCAPE) {
         close_modal();
         state_.presets_open = false;
+        state_.server_editor.reset();
         state_.focused_field = TextField::None;
+        redraw();
+        return true;
+    }
+    if (key == VK_TAB && server_field_focused()) {
+        state_.focused_field = state_.focused_field == TextField::ServerName ? TextField::ServerAddr : TextField::ServerName;
         redraw();
         return true;
     }
@@ -506,8 +577,8 @@ bool App::key_down(WPARAM key) {
         return true;
     }
     if (key == VK_RETURN) {
-        if (state_.focused_field == TextField::ServerAddr) {
-            add_server_from_input();
+        if (server_field_focused()) {
+            save_server_editor();
         } else {
             state_.focused_field = TextField::None;
         }
@@ -540,7 +611,7 @@ void App::type_char(wchar_t ch) {
     std::string* field = focused_text();
     if (field && field->size() < 160) {
         *field += narrow(std::wstring_view(&ch, 1));
-        if (state_.focused_field != TextField::ServerAddr) {
+        if (!server_field_focused()) {
             state_.settings.save();
         }
         redraw();

@@ -154,32 +154,30 @@ HitTester::Found HitTester::home() const {
 }
 
 HitTester::Found HitTester::servers() const {
-    float refresh_x = w_ - 20.0f - 34.0f;
-    float add_x = refresh_x - 8.0f - 72.0f;
-    float input_w = 210.0f;
-    float input_x = add_x - 8.0f - input_w;
-    float sync_x = input_x - 8.0f - 146.0f;
     Found hit = first_hit(x_, y_, {
-        {rect(sync_x, 86.0f, 146.0f, 34.0f), Hit::SrvSync},
-        {rect(input_x, 86.0f, input_w, 34.0f), Hit::SrvInput},
-        {rect(add_x, 86.0f, 72.0f, 34.0f), Hit::SrvAdd},
-        {rect(refresh_x, 86.0f, 34.0f, 34.0f), Hit::SrvRefresh},
+        {rect(w_ - 54.0f, 86.0f, 34.0f, 34.0f), Hit::SrvRefresh},
+        {rect(w_ - 158.0f, 86.0f, 96.0f, 34.0f), Hit::SrvAdd},
     });
-    if (hit) {
+    if (hit || y_ < SERVERS_TOP || y_ > h_ - FOOTER_H) {
         return hit;
     }
-    if (state_.servers.empty() && over(20.0f, 142.0f, w_ - 40.0f, 120.0f)) {
-        return Hit::None;
-    }
-    if (y_ < SERVERS_TOP || y_ > h_ - FOOTER_H) {
-        return std::nullopt;
+    if (state_.server_editor) {
+        D2D1_RECT_F row = server_row_rect(state_.server_editor->index.value_or(0), w_, state_.scroll_servers);
+        ServerEditorLayout at = server_editor_layout(row);
+        hit = first_hit(x_, y_, {{at.name, Hit::SrvName}, {at.address, Hit::SrvAddress}, {at.save, Hit::SrvSave}, {at.cancel, Hit::SrvCancel}, {row, Hit::None}});
+        if (hit) {
+            return hit;
+        }
     }
     for (size_t i = 0; i < state_.servers.size(); ++i) {
-        D2D1_RECT_F card = server_card_rect(i, w_, state_.scroll_servers);
-        if (over(card.right - 30.0f, card.top + 8.0f, 22.0f, 22.0f)) {
+        D2D1_RECT_F row = server_row_rect(state_.server_row(i), w_, state_.scroll_servers);
+        if (over(row.right - 42.0f, row.top + 16.0f, 32.0f, 32.0f)) {
             return Hit(Hit::SrvDelete, i);
         }
-        if (inside(x_, y_, card)) {
+        if (over(row.right - 78.0f, row.top + 16.0f, 32.0f, 32.0f)) {
+            return Hit(Hit::SrvEdit, i);
+        }
+        if (inside(x_, y_, row)) {
             return Hit(Hit::SrvPlay, i);
         }
     }

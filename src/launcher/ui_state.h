@@ -22,6 +22,7 @@ enum class SettingsSub {
 
 enum class TextField {
     None,
+    ServerName,
     ServerAddr,
     RamMb,
     ResW,
@@ -46,6 +47,12 @@ struct ResetConfirm {
 struct RemoveConfirm {
     size_t index = 0;
     uint8_t ticks_left = 0;
+};
+
+struct ServerEditor {
+    std::optional<size_t> index;
+    std::string name;
+    std::string address;
 };
 
 struct ResPreset {
@@ -73,7 +80,7 @@ struct UiState {
     std::string status_text = "Launch game to view details.";
     HeroState hero_state = HeroState::Idle;
     bool hero_pressed = false;
-    std::string server_input;
+    std::optional<ServerEditor> server_editor;
     TextField focused_field = TextField::None;
     bool accounts_open = false;
     std::optional<RemoveConfirm> remove_account_confirm;
@@ -97,6 +104,8 @@ struct UiState {
     uint32_t max_ram_mb() const;
     float max_scroll_settings() const;
     float max_scroll_servers() const;
+    bool adding_server() const { return server_editor && !server_editor->index; }
+    size_t server_row(size_t index) const { return index + (adding_server() ? 1 : 0); }
     bool reset_armed(Hit::Kind action) const { return reset_confirm && reset_confirm->action == action; }
     bool hero_busy() const { return hero_state == HeroState::Launching || hero_state == HeroState::Running; }
 };

@@ -1,6 +1,7 @@
 #include "launcher/renderer.h"
 
 #include "launcher/hit_test.h"
+#include "launcher/servers_dat.h"
 #include "shared/resource_ids.h"
 #include "shared/system.h"
 
@@ -132,6 +133,7 @@ void Renderer::rebuild_bitmaps(uint32_t dpi) {
     if (!target_) {
         return;
     }
+    bitmaps_.server_icons.clear();
     float scale = static_cast<float>(dpi) / 96.0f;
     auto build = [&](const std::optional<RgbaImage>& src, uint32_t w, uint32_t h, ComPtr<ID2D1Bitmap>& out) {
         out = make_bitmap(downsample_to_bgra_premul(*src, w, h).data(), w, h, static_cast<float>(dpi));
@@ -153,6 +155,19 @@ void Renderer::rebuild_bitmaps(uint32_t dpi) {
         build(banner_src_, w, height_for(*banner_src_, w), bitmaps_.banner);
     }
     bitmap_dpi_ = dpi;
+}
+
+void Renderer::load_server_icon(const std::string& icon, uint32_t dpi) {
+    if (icon.empty() || bitmaps_.server_icons.contains(icon)) {
+        return;
+    }
+    ComPtr<ID2D1Bitmap>& bitmap = bitmaps_.server_icons[icon];
+    uint32_t px = scaled_px(SERVER_ICON_DIP, static_cast<float>(dpi) / 96.0f, 16.0f);
+    auto png = servers_dat::decode_icon(icon);
+    auto bgra = png ? decode_png_bgra_sized(*png, px, px) : std::nullopt;
+    if (bgra) {
+        bitmap = make_bitmap(bgra->data(), px, px, static_cast<float>(dpi));
+    }
 }
 
 HRESULT Renderer::ensure_target(HWND hwnd, uint32_t dpi) {
@@ -201,6 +216,9 @@ void Renderer::paint(uint32_t dpi, float w, float h, const UiState& state) {
         if (!bitmaps_.avatars.contains(uuid)) {
             set_avatar(uuid, bgra);
         }
+    }
+    for (const ServerEntry& server : state.servers) {
+        load_server_icon(server.icon, dpi);
     }
     if (!brush_ && FAILED(target_->CreateSolidColorBrush(to_color(0xffffff, 1.0f), &brush_))) {
         discard();

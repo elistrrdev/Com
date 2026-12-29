@@ -9,6 +9,7 @@ using Microsoft::WRL::ComPtr;
 
 inline constexpr float NAV_LOGO_DIP = 40.0f;
 inline constexpr float FOOTER_LOGO_DIP = 18.0f;
+inline constexpr float SERVER_ICON_DIP = 44.0f;
 
 struct TextFormats {
     ComPtr<IDWriteTextFormat> nav;
@@ -33,6 +34,7 @@ struct Bitmaps {
     ComPtr<ID2D1Bitmap> wall;
     ComPtr<ID2D1Bitmap> banner;
     std::map<std::string, ComPtr<ID2D1Bitmap>> avatars;
+    std::map<std::string, ComPtr<ID2D1Bitmap>> server_icons;
 };
 
 struct CodeGroup {
@@ -62,7 +64,8 @@ private:
     void draw_release_card();
 
     void draw_servers();
-    void draw_server_card(size_t index, const ServerEntry& server);
+    void draw_server_row(size_t index, const ServerEntry& server);
+    void draw_server_editor(const ServerEditor& editor);
 
     void draw_settings();
     void draw_settings_game();

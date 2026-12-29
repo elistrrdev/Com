@@ -2,7 +2,7 @@ Com END USER LICENSE AGREEMENT AND TERMS OF USE
 
 Copyright (c) 2026 elistrrdev. All rights reserved.
 
-Last updated: December 28, 2026
+Last updated: December 29, 2026
 
 PLEASE READ THIS AGREEMENT CAREFULLY BEFORE INSTALLING OR USING Com. BY CLICKING "I ACCEPT", BY INSTALLING, COPYING, STARTING OR OTHERWISE USING Com, YOU AGREE TO BE BOUND BY THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT INSTALL OR USE Com, CANCEL THE SETUP AND DELETE ALL COPIES OF Com IN YOUR POSSESSION.
 
@@ -99,20 +99,22 @@ Where a law that cannot be excluded allows you to do any of the above (for examp
 
 7.5 Microsoft accounts in Com. Com contains an account manager that uses Microsoft OAuth2 device code login (you open https://www.microsoft.com/link or scan a QR code and confirm the login in your browser). Com never asks for and never stores your Microsoft password. Account tokens are stored encrypted with Windows DPAPI on your computer so only your Windows user can read them, and Com silently refreshes your session before launching Minecraft when possible. You may only add accounts that you own or are allowed to use, and you are responsible for everything that happens with them.
 
-7.6 Servers list. Com can ping Minecraft servers that you add in the Servers tab to show their name, icon and online player count, and can sync your server list with %APPDATA%\Com-Client\game\servers.dat. Com is not responsible for any third-party Minecraft server or its content.
+7.6 Servers list. The Servers tab shows and edits the server list of Minecraft (servers.dat in the game folder that is set in Com). Com asks the servers in this list for their status to show their icon and online player count. Every server that is asked can see your IP address, the same way as in the server list of Minecraft. Com is not responsible for any third-party Minecraft server or its content.
 
 7.7 Custom commands and JVM arguments. Com lets you change RAM allocation, resolution, JVM arguments and optional pre-launch, wrapper and post-exit commands. Changing these settings or running custom commands happens entirely at your own risk.
 
 7.8 Discord status. If Discord runs on your computer and Discord Rich Presence is enabled in Com settings, Com shows your Com launcher or Minecraft activity in your Discord status through Discord's local IPC connection on your computer. Everyone who can see your Discord status can see this. Com never sends anything to Discord servers itself. The status is cleared when you close Com or disable Discord Rich Presence.
+
+7.9 Com-Mod and Com-Optimizer. When you start Minecraft, Com downloads Com-Mod and Com-Optimizer from their official releases on GitHub. They are not part of this Agreement. Each of them has its own agreement, which is included in its jar file as LICENSE.txt and published in its repository (https://github.com/elistrrdev/Com-Mod and https://github.com/elistrrdev/Com-Optimizer).
 
 
 8. YOUR DATA AND PRIVACY
 
 8.1 Com does not have its own user accounts, never asks for your Microsoft password, does not show advertising and does not contain tracking or telemetry. Com does not send any personal data to the Developer. Microsoft login tokens are only sent to Microsoft, Xbox Live and Minecraft services.
 
-8.2 Com connects to the internet only for its own functions: GitHub (raw.githubusercontent.com, api.github.com and github.com) to fetch the latest LICENSE when Com-Installer.exe opens, check for launcher, Com-Mod and Com-Optimizer updates and download releases; Microsoft, Xbox Live and Minecraft services (login.live.com, login.microsoftonline.com, user.auth.xboxlive.com, xsts.auth.xboxlive.com, api.minecraftservices.com, sessionserver.mojang.com, launchermeta.mojang.com, piston-meta.mojang.com, piston-data.mojang.com, libraries.minecraft.net, resources.download.minecraft.net and skin/avatar endpoints) for login, version downloads and skins; Java 8 runtime download servers (Azul Zulu API and GitHub/Adoptium fallback) for %APPDATA%\Com-Client\jre; and Minecraft server addresses that you add in the Servers tab (TCP status ping). Discord status uses only the local Discord IPC pipe on your PC. Like any internet connection, these services can see your IP address and that a request was made. Their own privacy rules apply.
+8.2 Com connects to the internet only for its own functions: GitHub (raw.githubusercontent.com, api.github.com and github.com) to fetch the latest LICENSE when Com-Installer.exe opens, check for launcher, Com-Mod and Com-Optimizer updates and download releases; Microsoft, Xbox Live and Minecraft services (login.live.com, login.microsoftonline.com, user.auth.xboxlive.com, xsts.auth.xboxlive.com, api.minecraftservices.com, sessionserver.mojang.com, launchermeta.mojang.com, piston-meta.mojang.com, piston-data.mojang.com, libraries.minecraft.net, resources.download.minecraft.net and skin/avatar endpoints) for login, version downloads and skins; Java 8 runtime download servers (Azul Zulu API and GitHub/Adoptium fallback) for %APPDATA%\Com-Client\jre; and the Minecraft servers in your server list (DNS lookup and TCP status ping). Discord status uses only the local Discord IPC pipe on your computer; the picture in it is loaded by Discord from raw.githubusercontent.com.. Like any internet connection, these services can see your IP address and that a request was made. Their own privacy rules apply.
 
-8.3 Com stores its files only on your computer, separated from .minecraft, inside %APPDATA%\Com-Client: config (settings.json, DPAPI-encrypted accounts.dat, servers.json, mod_state.json, optional auth.json), avatars (cached player heads), game (saves, resourcepacks, shaderpacks, screenshots, options.txt, servers.dat, com-profiles.json, com-waypoints.json, com-optimizer.properties), versions (1.7.10 and 1.8.9), assets, libraries, core, jre, downloads, logs and crash-reports.
+8.3 Com stores its files only on your computer, separated from .minecraft, inside %APPDATA%\Com-Client, unless you choose other folders in the settings: config (settings.json, DPAPI-encrypted accounts.dat, mod_state.json, log4j2.xml, optional auth.json), avatars (cached player heads), game (saves, saves-1.7.10, resourcepacks, shaderpacks, screenshots, logs, options.txt, com-options.json, servers.dat, com-profiles.json, com-waypoints.json, com-optimizer.properties), versions (1.7.10 and 1.8.9), assets, libraries, core, jre, downloads, logs and crash-reports. For your Windows user, Com also registers com-client:// links and, if you turn on the start with Windows, a startup entry. The uninstaller removes both.
 
 8.4 When Com downloads an update, it saves the new Com Setup program in %TEMP%\Com-temp and removes it after the update. Crash reports stay on your computer and are never sent automatically.
 
@@ -161,7 +163,7 @@ The Developer does not have to provide support, maintenance or help of any kind.
 
 13.3 This Agreement, and all rights that it gives you, end automatically and immediately, without notice, if you break any part of it. The Developer can also end this Agreement, or stop offering Com, at any time and for any reason.
 
-13.4 When this Agreement ends, you must stop using Com and delete all copies of it. Sections 3, 5, 6.2, 7, 8.4, 11 and 13 to 22 stay in force after the end of this Agreement.
+13.4 When this Agreement ends, you must stop using Com and delete all copies of it. Sections 3, 5, 6.2, 7, 8, 11 and 13 to 22 stay in force after the end of this Agreement.
 
 
 14. DISCLAIMER OF WARRANTIES
@@ -324,7 +326,17 @@ A.5 puff (zlib)
 Parts of the decompression code in Com are based on puff, which is part of zlib (https://zlib.net). The code was changed for Com and is not the original software.
 
 Copyright (c) 2002-2013 Mark Adler
-Licensed under the zlib License.
+Licensed under the zlib License:
+
+This software is provided 'as-is', without any express or implied warranty. In no event will the author be held liable for any damages arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software. If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is not required.
+
+2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
+
+3. This notice may not be removed or altered from any source distribution.
 
 
 End of the Com End User License Agreement and Terms of Use.

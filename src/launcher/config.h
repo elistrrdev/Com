@@ -44,9 +44,10 @@ enum class PingState {
 struct ServerEntry {
     std::string name;
     std::string address;
+    std::string icon;
     std::optional<uint32_t> online;
     PingState ping = PingState::Checking;
 };
 
-std::vector<ServerEntry> load_servers();
-void save_servers(const std::vector<ServerEntry>& list);
+std::vector<ServerEntry> load_old_servers();
+void remove_old_servers();

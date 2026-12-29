@@ -15,6 +15,7 @@ void draw_gear(const Canvas& c, ID2D1Brush* b, float cx, float cy, float r);
 void draw_cube(const Canvas& c, ID2D1Brush* b, float cx, float cy, float r);
 void draw_check(const Canvas& c, ID2D1Brush* b, float cx, float cy, float r);
 void draw_refresh(const Canvas& c, ID2D1Brush* b, float cx, float cy, float r);
+void draw_edit(const Canvas& c, ID2D1Brush* b, float cx, float cy, float r);
 void draw_play(const Canvas& c, ID2D1Brush* b, float cx, float cy, float r);
 void draw_folder(const Canvas& c, ID2D1Brush* b, float x, float y, float w, float h);
 void draw_ms_logo(const Canvas& c, float x, float y, float size);

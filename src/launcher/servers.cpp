@@ -8,6 +8,7 @@ namespace servers {
 namespace {
 
 constexpr uint32_t MAX_STATUS_BYTES = 2 * 1024 * 1024;
+constexpr std::string_view ICON_PREFIX = "data:image/png;base64,";
 
 class Socket {
 public:
@@ -159,7 +160,7 @@ std::optional<HostPort> lookup_srv(const std::string& host) {
 }
 
 events::ServerPing ping_server(const std::string& addr, const std::string& version_id) {
-    const events::ServerPing offline{addr, false, std::nullopt};
+    const events::ServerPing offline{addr, false, std::nullopt, {}};
     HostPort target = resolve(addr);
     Socket stream;
     if (!stream.connect(target)) {
@@ -200,7 +201,9 @@ events::ServerPing ping_server(const std::string& addr, const std::string& versi
         return offline;
     }
     auto online = (*val)["players"]["online"].as_u64();
-    return {addr, true, online ? std::optional(static_cast<uint32_t>(*online)) : std::nullopt};
+    std::string icon = (*val)["favicon"].str();
+    icon = icon.starts_with(ICON_PREFIX) ? text::replace_all(icon.substr(ICON_PREFIX.size()), "\n", "") : std::string();
+    return {addr, true, online ? std::optional(static_cast<uint32_t>(*online)) : std::nullopt, icon};
 }
 
 }
@@ -213,8 +216,11 @@ HostPort resolve(std::string_view addr) {
     return lookup_srv(target.host).value_or(target);
 }
 
-void spawn_ping_all(const std::vector<ServerEntry>& list, const std::string& version_id, const EventChannel& tx) {
+void spawn_pings(const std::vector<ServerEntry>& list, const std::string& version_id, const EventChannel& tx) {
     for (const ServerEntry& server : list) {
+        if (server.ping != PingState::Checking) {
+            continue;
+        }
         std::thread([addr = server.address, version_id, tx] { tx.send(ping_server(addr, version_id)); }).detach();
     }
 }

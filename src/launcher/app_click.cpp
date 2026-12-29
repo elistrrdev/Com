@@ -140,18 +140,27 @@ void App::click_accounts(Hit hit) {
 
 void App::click_servers(Hit hit) {
     switch (hit.kind) {
-    case Hit::SrvInput:
+    case Hit::SrvAdd:
+        open_server_editor(std::nullopt);
+        break;
+    case Hit::SrvEdit:
+        open_server_editor(hit.index);
+        break;
+    case Hit::SrvName:
+        state_.focused_field = TextField::ServerName;
+        break;
+    case Hit::SrvAddress:
         state_.focused_field = TextField::ServerAddr;
         break;
-    case Hit::SrvAdd:
-        add_server_from_input();
+    case Hit::SrvSave:
+        save_server_editor();
         break;
-    case Hit::SrvSync:
-        sync_servers();
+    case Hit::SrvCancel:
+        state_.server_editor.reset();
         break;
     case Hit::SrvRefresh:
-        ping_servers();
-        state_.push_toast("Refreshing", "Pinging saved servers...");
+        state_.server_editor.reset();
+        reload_servers(true);
         break;
     case Hit::SrvPlay:
         if (hit.index < state_.servers.size()) {
@@ -170,32 +179,18 @@ void App::remove_server(size_t index) {
     if (index >= state_.servers.size()) {
         return;
     }
-    const std::string name = state_.servers[index].name;
+    const ServerEntry server = state_.servers[index];
     if (!state_.remove_server_confirm || state_.remove_server_confirm->index != index) {
         state_.remove_server_confirm = RemoveConfirm{index, 4};
-        state_.push_toast("Remove " + name + "?", "Click the X again to remove it.");
+        state_.push_toast("Remove this server?", "Click the X again to remove it.");
         return;
     }
-    state_.remove_server_confirm.reset();
-    state_.servers.erase(state_.servers.begin() + static_cast<ptrdiff_t>(index));
-    state_.scroll_servers = std::min(state_.scroll_servers, state_.max_scroll_servers());
-    save_servers(state_.servers);
-    state_.push_toast("Server removed", name);
-}
-
-void App::sync_servers() {
-    if (state_.hero_busy()) {
-        state_.push_toast("Minecraft is running", "Close it first, then sync again.");
-        return;
+    state_.server_editor.reset();
+    state_.toast.reset();
+    if (auto removed = servers_dat::remove(state_.settings.active_game_dir(), index, server); !removed) {
+        state_.push_toast("Not removed", removed.error);
     }
-    auto added = servers_dat::add_missing(state_.servers, state_.settings.active_game_dir());
-    if (!added) {
-        state_.push_toast("Sync failed", added.error);
-    } else if (*added == 0) {
-        state_.push_toast("Already synced", "All servers are in the in-game list.");
-    } else {
-        state_.push_toast("Synced", "Added " + std::to_string(*added) + " to the in-game list.");
-    }
+    reload_servers();
 }
 
 void App::pick_dir(std::string& dir, const char* note) {
@@ -391,8 +386,7 @@ void App::click_reset(Hit hit) {
             state_.settings = Settings();
             state_.settings.save();
             apply_settings();
-            state_.servers.clear();
-            state_.scroll_servers = 0.0f;
+            reload_servers();
             state_.accounts = {};
             state_.push_toast("All data reset", "%APPDATA%\\Com-Client recreated");
         }

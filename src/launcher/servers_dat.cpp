@@ -16,6 +16,8 @@ enum Tag : uint8_t {
 };
 
 constexpr int MAX_DEPTH = 64;
+constexpr size_t MAX_ICON_BYTES = 256 * 1024;
+constexpr uint8_t ICON_SIZE = 64;
 
 class Reader {
 public:
@@ -100,12 +102,53 @@ private:
     bool ok_ = true;
 };
 
+struct Entry {
+    std::string name;
+    std::string ip;
+    std::string icon;
+    Bytes other_tags;
+};
+
 struct Contents {
     Bytes other_tags;
-    Bytes entries;
-    uint32_t count = 0;
-    std::vector<std::string> addresses;
+    std::vector<Entry> entries;
 };
+
+std::string to_java(std::string_view s) {
+    std::string out;
+    for (wchar_t c : wide(s)) {
+        uint32_t u = c;
+        if (u != 0 && u < 0x80) {
+            out.push_back(static_cast<char>(u));
+        } else if (u < 0x800) {
+            out.push_back(static_cast<char>(0xc0 | (u >> 6)));
+            out.push_back(static_cast<char>(0x80 | (u & 0x3f)));
+        } else {
+            out.push_back(static_cast<char>(0xe0 | (u >> 12)));
+            out.push_back(static_cast<char>(0x80 | ((u >> 6) & 0x3f)));
+            out.push_back(static_cast<char>(0x80 | (u & 0x3f)));
+        }
+    }
+    return out;
+}
+
+std::string from_java(std::string_view s) {
+    std::wstring out;
+    for (size_t i = 0; i < s.size();) {
+        uint32_t c = static_cast<uint8_t>(s[i]);
+        size_t len = c < 0x80 ? 1 : c < 0xe0 ? 2 : 3;
+        if (i + len > s.size()) {
+            break;
+        }
+        uint32_t v = len == 1 ? c : len == 2 ? c & 0x1f : c & 0x0f;
+        for (size_t k = 1; k < len; ++k) {
+            v = (v << 6) | (static_cast<uint8_t>(s[i + k]) & 0x3f);
+        }
+        out.push_back(static_cast<wchar_t>(v));
+        i += len;
+    }
+    return narrow(out);
+}
 
 std::string normalized(std::string_view address) {
     std::string out = text::lower(text::trim(address));
@@ -125,27 +168,28 @@ bool read_entries(Reader& in, const Bytes& data, Contents& out) {
     if (!in.ok() || (item != COMPOUND && count != 0)) {
         return false;
     }
-    size_t start = in.pos();
     for (uint32_t i = 0; in.ok() && i < count; ++i) {
+        Entry entry;
         while (in.ok()) {
+            size_t start = in.pos();
             uint8_t type = static_cast<uint8_t>(in.number(1));
             if (type == END) {
                 break;
             }
-            std::string name = in.string();
-            if (name == "ip" && type == STRING) {
-                out.addresses.push_back(normalized(in.string()));
-            } else {
-                in.skip(type);
+            std::string tag = in.string();
+            if (type == STRING && tag == "ip") {
+                entry.ip = in.string();
+            } else if (type == STRING && tag == "name") {
+                entry.name = in.string();
+            } else if (type == STRING && tag == "icon") {
+                entry.icon = in.string();
+            } else if (in.skip(type)) {
+                append(entry.other_tags, data, start, in.pos());
             }
         }
+        out.entries.push_back(std::move(entry));
     }
-    if (!in.ok()) {
-        return false;
-    }
-    append(out.entries, data, start, in.pos());
-    out.count = count;
-    return true;
+    return in.ok();
 }
 
 bool read_contents(const Bytes& data, Contents& out) {
@@ -197,50 +241,135 @@ Bytes build(const Contents& contents) {
     out.push_back(LIST);
     put_string(out, "servers");
     out.push_back(COMPOUND);
-    put_number(out, contents.count, 4);
-    out.insert(out.end(), contents.entries.begin(), contents.entries.end());
+    put_number(out, static_cast<uint32_t>(contents.entries.size()), 4);
+    for (const Entry& entry : contents.entries) {
+        put_string_tag(out, "name", entry.name);
+        put_string_tag(out, "ip", entry.ip);
+        if (!entry.icon.empty()) {
+            put_string_tag(out, "icon", entry.icon);
+        }
+        out.insert(out.end(), entry.other_tags.begin(), entry.other_tags.end());
+        out.push_back(END);
+    }
     out.push_back(END);
     return out;
 }
 
-}
-
-Result<size_t> add_missing(const std::vector<ServerEntry>& list, const std::string& game_dir) {
-    using R = Result<size_t>;
-    std::string path = files::join(game_dir, "servers.dat");
+Result<Contents> read_file(const std::string& game_dir) {
+    using R = Result<Contents>;
+    std::string file = path(game_dir);
     Contents contents;
-    if (files::exists(path)) {
-        auto data = files::read(path);
+    if (files::exists(file)) {
+        auto data = files::read(file);
         if (!data) {
-            return R::fail("The in-game server list could not be read.");
+            return R::fail("The server list could not be read.");
         }
         if (!data->empty() && !read_contents(*data, contents)) {
-            return R::fail("The in-game server list is damaged and was left untouched.");
+            return R::fail("The server list is damaged and was left untouched.");
         }
     }
-    size_t added = 0;
-    for (const ServerEntry& server : list) {
-        std::string address = normalized(server.address);
-        if (std::find(contents.addresses.begin(), contents.addresses.end(), address) != contents.addresses.end()) {
-            continue;
-        }
-        put_string_tag(contents.entries, "ip", server.address);
-        put_string_tag(contents.entries, "name", server.name);
-        contents.entries.push_back(END);
-        contents.addresses.push_back(std::move(address));
-        ++contents.count;
-        ++added;
-    }
-    if (added == 0) {
-        return added;
-    }
+    return contents;
+}
+
+Result<bool> write_file(const std::string& game_dir, const Contents& contents) {
+    using R = Result<bool>;
     if (DWORD err = files::create_dirs(game_dir)) {
         return R::fail(files::os_error(err));
     }
-    if (!files::write_atomic(path, build(contents))) {
-        return R::fail("The in-game server list could not be saved.");
+    if (!files::write_atomic(path(game_dir), build(contents))) {
+        return R::fail("The server list could not be saved.");
     }
-    return added;
+    return true;
+}
+
+bool matches(const Entry& entry, const ServerEntry& server) {
+    return from_java(entry.ip) == server.address && from_java(entry.name) == server.name;
+}
+
+template <class Change>
+Result<bool> change_entry(const std::string& game_dir, size_t index, const ServerEntry& before, Change change) {
+    using R = Result<bool>;
+    auto contents = read_file(game_dir);
+    if (!contents) {
+        return R::fail(contents.error);
+    }
+    auto& entries = contents->entries;
+    auto same = [&](const Entry& entry) { return matches(entry, before); };
+    auto at = index < entries.size() && same(entries[index]) ? entries.begin() + static_cast<ptrdiff_t>(index) : std::find_if(entries.begin(), entries.end(), same);
+    if (at == entries.end()) {
+        return R::fail("Minecraft changed this server in the meantime.");
+    }
+    change(entries, at);
+    return write_file(game_dir, *contents);
+}
+
+}
+
+std::string path(const std::string& game_dir) {
+    return files::join(game_dir, "servers.dat");
+}
+
+Result<std::vector<ServerEntry>> load(const std::string& game_dir) {
+    using R = Result<std::vector<ServerEntry>>;
+    auto contents = read_file(game_dir);
+    if (!contents) {
+        return R::fail(contents.error);
+    }
+    std::vector<ServerEntry> out;
+    for (const Entry& entry : contents->entries) {
+        ServerEntry server;
+        server.name = from_java(entry.name);
+        server.address = from_java(entry.ip);
+        server.icon = entry.icon;
+        out.push_back(std::move(server));
+    }
+    return out;
+}
+
+Result<bool> add_missing(const std::string& game_dir, const std::vector<ServerEntry>& list) {
+    auto contents = read_file(game_dir);
+    if (!contents) {
+        return Result<bool>::fail(contents.error);
+    }
+    for (const ServerEntry& server : list) {
+        std::string address = normalized(server.address);
+        bool known = std::any_of(contents->entries.begin(), contents->entries.end(), [&](const Entry& entry) { return normalized(from_java(entry.ip)) == address; });
+        if (!known) {
+            contents->entries.push_back({to_java(server.name), to_java(server.address), {}, {}});
+        }
+    }
+    return write_file(game_dir, *contents);
+}
+
+Result<bool> edit(const std::string& game_dir, size_t index, const ServerEntry& before, const ServerEntry& after) {
+    return change_entry(game_dir, index, before, [&](std::vector<Entry>&, std::vector<Entry>::iterator at) {
+        at->name = to_java(after.name);
+        if (normalized(before.address) != normalized(after.address)) {
+            at->icon.clear();
+        }
+        at->ip = to_java(after.address);
+    });
+}
+
+Result<bool> remove(const std::string& game_dir, size_t index, const ServerEntry& before) {
+    return change_entry(game_dir, index, before, [](std::vector<Entry>& entries, std::vector<Entry>::iterator at) { entries.erase(at); });
+}
+
+std::optional<Bytes> decode_icon(const std::string& base64) {
+    DWORD size = 0;
+    DWORD length = static_cast<DWORD>(base64.size());
+    if (base64.empty() || !CryptStringToBinaryA(base64.c_str(), length, CRYPT_STRING_BASE64, nullptr, &size, nullptr, nullptr) || size > MAX_ICON_BYTES) {
+        return std::nullopt;
+    }
+    Bytes png(size);
+    if (!CryptStringToBinaryA(base64.c_str(), length, CRYPT_STRING_BASE64, png.data(), &size, nullptr, nullptr)) {
+        return std::nullopt;
+    }
+    constexpr uint8_t DIMENSIONS[] = {0, 0, 0, ICON_SIZE, 0, 0, 0, ICON_SIZE};
+    if (png.size() < 24 || !std::equal(std::begin(DIMENSIONS), std::end(DIMENSIONS), png.begin() + 16)) {
+        return std::nullopt;
+    }
+    return png;
 }
 
 }

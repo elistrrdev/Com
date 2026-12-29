@@ -115,23 +115,45 @@ void draw_check(const Canvas& c, ID2D1Brush* b, float cx, float cy, float r) {
 }
 
 void draw_refresh(const Canvas& c, ID2D1Brush* b, float cx, float cy, float r) {
+    Path ring(c.d2d);
+    Path head(c.d2d);
+    if (!ring.sink || !head.sink) {
+        return;
+    }
+    auto at = [&](float x, float y) { return pt(cx + (x - 0.1f) * r, cy + y * r); };
+    D2D1_POINT_2F tip = at(1.22f, -0.22f);
+    ring.sink->BeginFigure(at(0.94f, 0.34f), D2D1_FIGURE_BEGIN_HOLLOW);
+    ring.sink->AddArc(arc(at(0.71f, -0.7f), r, D2D1_ARC_SIZE_LARGE));
+    ring.sink->AddLine(tip);
+    ring.sink->EndFigure(D2D1_FIGURE_END_OPEN);
+    ring.sink->Close();
+    head.sink->BeginFigure(at(1.22f, -0.95f), D2D1_FIGURE_BEGIN_HOLLOW);
+    head.sink->AddLine(tip);
+    head.sink->AddLine(at(0.49f, -0.22f));
+    head.sink->EndFigure(D2D1_FIGURE_END_OPEN);
+    head.sink->Close();
+    c.rt->DrawGeometry(ring.geo.Get(), b, 1.5f);
+    c.rt->DrawGeometry(head.geo.Get(), b, 1.5f);
+}
+
+void draw_edit(const Canvas& c, ID2D1Brush* b, float cx, float cy, float r) {
     Path path(c.d2d);
     if (!path.sink) {
         return;
     }
-    float a0 = -35.0f * DEG;
-    float a1 = 245.0f * DEG;
-    D2D1_POINT_2F start = pt(cx + r * std::cos(a0), cy + r * std::sin(a0));
-    D2D1_POINT_2F end = pt(cx + r * std::cos(a1), cy + r * std::sin(a1));
-    path.sink->BeginFigure(start, D2D1_FIGURE_BEGIN_HOLLOW);
-    path.sink->AddArc(arc(end, r, D2D1_ARC_SIZE_LARGE));
-    path.sink->EndFigure(D2D1_FIGURE_END_OPEN);
+    const D2D1_POINT_2F points[] = {
+        pt(cx - r * 0.45f, cy + r),
+        pt(cx - r, cy + r),
+        pt(cx - r, cy + r * 0.45f),
+        pt(cx + r * 0.45f, cy - r),
+        pt(cx + r, cy - r * 0.45f),
+    };
+    path.sink->BeginFigure(points[0], D2D1_FIGURE_BEGIN_HOLLOW);
+    path.sink->AddLines(points + 1, static_cast<UINT32>(std::size(points) - 1));
+    path.sink->EndFigure(D2D1_FIGURE_END_CLOSED);
     path.sink->Close();
-    c.rt->DrawGeometry(path.geo.Get(), b, 1.5f);
-    float ax = start.x;
-    float ay = start.y;
-    c.rt->DrawLine(pt(ax - 3.6f, ay - 0.6f), pt(ax + 0.5f, ay + 0.5f), b, 1.5f);
-    c.rt->DrawLine(pt(ax - 0.2f, ay - 4.0f), pt(ax + 0.5f, ay + 0.5f), b, 1.5f);
+    c.rt->DrawGeometry(path.geo.Get(), b, 1.4f);
+    c.rt->DrawLine(pt(cx + r * 0.1f, cy - r * 0.65f), pt(cx + r * 0.65f, cy - r * 0.1f), b, 1.4f);
 }
 
 void draw_play(const Canvas& c, ID2D1Brush* b, float cx, float cy, float r) {

@@ -16,6 +16,7 @@ private:
     HRESULT ensure_target(HWND hwnd, uint32_t dpi);
     void paint(uint32_t dpi, float w, float h, const UiState& state);
     void rebuild_bitmaps(uint32_t dpi);
+    void load_server_icon(const std::string& icon, uint32_t dpi);
     ComPtr<ID2D1Bitmap> make_bitmap(const uint8_t* bgra, uint32_t w, uint32_t h, float dpi) const;
 
     ComPtr<ID2D1Factory> d2d_;

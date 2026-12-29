@@ -11,6 +11,6 @@ struct HostPort {
 };
 
 HostPort resolve(std::string_view addr);
-void spawn_ping_all(const std::vector<ServerEntry>& list, const std::string& version_id, const EventChannel& tx);
+void spawn_pings(const std::vector<ServerEntry>& list, const std::string& version_id, const EventChannel& tx);
 
 }

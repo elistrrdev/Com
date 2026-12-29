@@ -178,7 +178,6 @@ void run(HINSTANCE instance, const integration::StartArgs& args) {
 
     UiState state;
     state.settings = Settings::load();
-    state.servers = load_servers();
     state.accounts = AccountsStore::load();
     state.sysinfo = SysInfo::gather(state.settings.active_java_dir());
     Renderer renderer;

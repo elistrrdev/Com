@@ -6,6 +6,8 @@
 
 namespace {
 
+constexpr char OLD_SERVERS[] = "servers.json";
+
 template <class T>
 bool read_value(const json::Value& v, T& out) {
     if constexpr (std::is_same_v<T, std::string>) {
@@ -146,38 +148,21 @@ void Settings::reset_launcher() {
     save();
 }
 
-std::vector<ServerEntry> load_servers() {
-    auto v = load_config("servers.json");
+std::vector<ServerEntry> load_old_servers() {
+    auto v = load_config(OLD_SERVERS);
     if (!v || !v->is_array()) {
         return {};
     }
     std::vector<ServerEntry> out;
     for (const json::Value& item : v->items()) {
         ServerEntry entry;
-        if (!read_value(item["name"], entry.name) || !read_value(item["address"], entry.address)) {
-            return {};
+        if (read_value(item["name"], entry.name) && read_value(item["address"], entry.address)) {
+            out.push_back(std::move(entry));
         }
-        const json::Value& online = item["online"];
-        if (!online.is_null()) {
-            uint32_t n = 0;
-            if (!read_value(online, n)) {
-                return {};
-            }
-            entry.online = n;
-        }
-        out.push_back(std::move(entry));
     }
     return out;
 }
 
-void save_servers(const std::vector<ServerEntry>& list) {
-    json::Value v = json::Value::array();
-    for (const ServerEntry& s : list) {
-        v.push(json::Value::object({
-            {"name", s.name},
-            {"address", s.address},
-            {"online", s.online ? json::Value(*s.online) : json::Value()},
-        }));
-    }
-    save_config("servers.json", v);
+void remove_old_servers() {
+    files::remove(files::join(paths::config_dir(), OLD_SERVERS));
 }

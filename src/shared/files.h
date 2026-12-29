@@ -16,6 +16,8 @@ bool exists(std::string_view path);
 bool is_file(std::string_view path);
 bool is_dir(std::string_view path);
 
+uint64_t modified_time(std::string_view path);
+
 DWORD create_dirs(std::string_view path);
 std::optional<Bytes> read(std::string_view path);
 std::optional<std::string> read_text(std::string_view path);

@@ -59,10 +59,11 @@ private:
     void cancel_login();
     void close_modal();
     void start_launch(std::optional<std::string> server_addr);
-    void add_server_from_input();
-    void ping_servers();
+    void reload_servers(bool ping_all = false);
+    void open_server_editor(std::optional<size_t> index);
+    void save_server_editor();
     void remove_server(size_t index);
-    void sync_servers();
+    bool server_field_focused() const;
     void pick_dir(std::string& dir, const char* note);
     bool confirm_reset(Hit::Kind action);
     void apply_settings();
@@ -82,5 +83,6 @@ private:
     EventChannel events_;
     std::shared_ptr<std::atomic<uint32_t>> login_ = std::make_shared<std::atomic<uint32_t>>(0);
     std::optional<uint8_t> link_launch_action_;
+    uint64_t servers_time_ = 0;
     bool tracking_mouse_ = false;
 };

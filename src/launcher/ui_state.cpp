@@ -31,6 +31,6 @@ float UiState::max_scroll_settings() const {
 }
 
 float UiState::max_scroll_servers() const {
-    float rows = static_cast<float>((servers.size() + 2) / 3);
-    return std::max(140.0f + rows * SERVER_ROW_H - (static_cast<float>(BASE_HEIGHT) - FOOTER_H), 0.0f);
+    float bottom = server_row_rect(server_row(servers.size()), 0.0f, 0.0f).top;
+    return std::max(bottom - (static_cast<float>(BASE_HEIGHT) - FOOTER_H), 0.0f);
 }
