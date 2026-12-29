@@ -1,16 +1,29 @@
-<p align="center">
-  <img src="assets/logo.png" alt="Com" width="140">
-</p>
+<h1 align="center">
+  <img src="assets/logo.png" width="120" alt=""><br>
+  Com Client
+</h1>
 
 <p align="center">
   Minecraft 1.7.10 and 1.8.9, clean and ready to play.
+</p>
+
+<p align="center">
+  <a href="https://github.com/elistrrdev/Com/releases/latest"><img src="https://img.shields.io/github/v/release/elistrrdev/Com?label=version&labelColor=1c1c1e&color=759ee5" alt="Latest version"></a>
+  <img src="https://img.shields.io/badge/Minecraft-1.7.10%20%7C%201.8.9-759ee5?labelColor=1c1c1e" alt="Minecraft 1.7.10 and 1.8.9">
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-759ee5?labelColor=1c1c1e" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/made%20with-C%2B%2B-759ee5?labelColor=1c1c1e" alt="Made with C++">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-all%20rights%20reserved-759ee5?labelColor=1c1c1e" alt="License: all rights reserved"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/elistrrdev/Com/releases/latest/download/Com-Installer.exe"><b>Download for Windows</b></a> · <a href="https://github.com/elistrrdev/Com/releases">All versions</a> · <a href="https://github.com/elistrrdev/Com-Mod">Com-Mod</a> · <a href="https://github.com/elistrrdev/Com-Optimizer">Com-Optimizer</a> · <a href="https://discord.gg/8wnFXB8RpC">Discord</a>
 </p>
 
 ## What it does
 
 Com is a native Windows launcher for Minecraft Java Edition 1.7.10 and 1.8.9. It keeps all of its files sorted inside `%APPDATA%\Com-Client`, completely separate from `.minecraft`, and handles downloading Java 8, game versions, assets and libraries for you.
 
-- **Accounts** - sign in with your Microsoft account using a device code or QR code. Tokens are stored encrypted with Windows DPAPI, so only your Windows user can read them. Your password is never asked for.
+- **Accounts** - sign in with your Microsoft account using a device code or QR code. Tokens are stored encrypted with Windows DPAPI, so only your Windows user can read them. Your password is never asked for. You can also switch accounts in the game.
 - **Versions** - switch between Minecraft 1.8.9 and 1.7.10 straight from the launch button, which also shows the download progress.
 - **Servers** - check live player counts, add your servers and launch straight into them, also from the icons on the Home page. The list is the same as in the game (`servers.dat`).
 - **Settings** - control RAM allocation, preallocation, resolution, fullscreen, JVM arguments, custom launch commands, launcher behavior and directories, plus quick reset tools.
@@ -32,7 +45,7 @@ Requires Windows 10 or 11 (64-bit) and an internet connection during setup.
 - Windows may show "Windows protected your PC" because the installer is not code signed yet. Click **More info** and then **Run anyway**.
 - Com keeps its own game directory in `%APPDATA%\Com-Client\game` and does not share worlds, packs or configs with `.minecraft`.
 - Com downloads and manages Java 8 in `%APPDATA%\Com-Client\jre\java8` so 1.7.10 and 1.8.9 run cleanly even if another Java version is installed on your PC.
-- Com runs with its own built-in `Com-Mod` and `Com-Optimizer` rather than Forge or third-party mod folders.
+- The mods and the performance settings in the game come from [Com-Mod](https://github.com/elistrrdev/Com-Mod) and [Com-Optimizer](https://github.com/elistrrdev/Com-Optimizer). Com downloads and updates both on its own. Forge and a `mods` folder are not supported.
 
 ## Community
 
