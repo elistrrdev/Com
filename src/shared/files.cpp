@@ -246,6 +246,10 @@ bool write_atomic(std::string_view path, std::string_view data) {
     return false;
 }
 
+bool write_atomic(std::string_view path, const Bytes& data) {
+    return write_atomic(path, std::string_view(reinterpret_cast<const char*>(data.data()), data.size()));
+}
+
 bool copy(std::string_view from, std::string_view to) {
     return CopyFileW(native(from).c_str(), native(to).c_str(), FALSE) != 0;
 }

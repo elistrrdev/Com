@@ -1,5 +1,6 @@
 #include "launcher/window.h"
 
+#include "shared/files.h"
 #include "shared/system.h"
 #include "shared/text.h"
 
@@ -35,6 +36,27 @@ void show_window(HWND hwnd) {
     ShowWindow(hwnd, SW_SHOW);
     ShowWindow(hwnd, SW_RESTORE);
     SetForegroundWindow(hwnd);
+}
+
+std::optional<std::string> pick_folder(HWND owner, const std::string& start) {
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IFileOpenDialog> dialog;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
+        return std::nullopt;
+    }
+    dialog->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+    ComPtr<IShellItem> item;
+    if (files::is_dir(start) && SUCCEEDED(SHCreateItemFromParsingName(wide(start).c_str(), nullptr, IID_PPV_ARGS(&item)))) {
+        dialog->SetFolder(item.Get());
+    }
+    item.Reset();
+    wchar_t* path = nullptr;
+    if (FAILED(dialog->Show(owner)) || FAILED(dialog->GetResult(&item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+        return std::nullopt;
+    }
+    std::string out = narrow(path);
+    CoTaskMemFree(path);
+    return out;
 }
 
 void open_target(const std::string& target) {

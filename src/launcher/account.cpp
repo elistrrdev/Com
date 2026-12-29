@@ -74,7 +74,7 @@ void AccountsStore::save() const {
     v.set("accounts", std::move(list));
     files::create_dirs(paths::config_dir());
     if (auto enc = dpapi(protect, json::dump(v))) {
-        files::write(accounts_path(), *enc);
+        files::write_atomic(accounts_path(), *enc);
     }
 }
 

@@ -12,6 +12,12 @@ namespace {
 
 constexpr size_t HEAD_BYTES = 8 * 8 * 4;
 
+Result<Account> http_failure(const std::string& what, uint32_t status) {
+    std::string message = what + " (HTTP " + std::to_string(status) + ")";
+    bool temporary = status == 429 || status >= 500;
+    return temporary ? Result<Account>::fail_offline(message) : Result<Account>::fail(message);
+}
+
 struct Endpoints {
     bool azure = false;
     std::string client_id;
@@ -180,10 +186,10 @@ Result<Account> exchange_ms_token_for_mc(const std::string& ms_token, const std:
         {"TokenType", "JWT"},
     }));
     if (!xbl) {
-        return R::fail(xbl.error);
+        return R::fail_from(xbl);
     }
     if (xbl->status != 200) {
-        return R::fail("Xbox Live auth failed (HTTP " + std::to_string(xbl->status) + ")");
+        return http_failure("Xbox Live auth failed", xbl->status);
     }
     const json::Value& xbl_token = xbl->value["Token"];
     if (!xbl_token.is_string()) {
@@ -204,10 +210,10 @@ Result<Account> exchange_ms_token_for_mc(const std::string& ms_token, const std:
         {"TokenType", "JWT"},
     }));
     if (!xsts) {
-        return R::fail(xsts.error);
+        return R::fail_from(xsts);
     }
     if (xsts->status != 200) {
-        return R::fail("XSTS auth failed (HTTP " + std::to_string(xsts->status) + ")");
+        return http_failure("XSTS auth failed", xsts->status);
     }
     if (!xsts->value["Token"].is_string()) {
         return R::fail("Missing XSTS token");
@@ -217,10 +223,10 @@ Result<Account> exchange_ms_token_for_mc(const std::string& ms_token, const std:
         {"identityToken", "XBL3.0 x=" + uhs + ";" + xsts->value["Token"].str()},
     }));
     if (!mc) {
-        return R::fail(mc.error);
+        return R::fail_from(mc);
     }
     if (mc->status != 200) {
-        return R::fail("Minecraft auth failed (HTTP " + std::to_string(mc->status) + ")");
+        return http_failure("Minecraft auth failed", mc->status);
     }
     if (!mc->value["access_token"].is_string()) {
         return R::fail("Missing Minecraft token");
@@ -229,7 +235,10 @@ Result<Account> exchange_ms_token_for_mc(const std::string& ms_token, const std:
 
     auto prof = http::get_json("https://api.minecraftservices.com/minecraft/profile", mc_token);
     if (!prof) {
-        return R::fail(prof.error);
+        return R::fail_from(prof);
+    }
+    if (prof->status == 429 || prof->status >= 500) {
+        return http_failure("Minecraft profile unavailable", prof->status);
     }
     if (prof->status != 200) {
         return R::fail("This Microsoft account does not own Minecraft Java Edition.");
@@ -243,8 +252,14 @@ Result<Account> exchange_ms_token_for_mc(const std::string& ms_token, const std:
     return Account{prof->value["name"].str(), prof->value["id"].str(), mc_token, refresh_token};
 }
 
-void run_device_code_login(const EventChannel& tx) {
-    auto fail = [&](std::string message) { tx.send(events::MsAuthError{std::move(message)}); };
+void run_device_code_login(const std::atomic<uint32_t>& current, uint32_t login, const EventChannel& tx) {
+    auto fail = [&](std::string message) { tx.send(events::MsAuthError{login, std::move(message)}); };
+    auto wait = [&](uint64_t ms) {
+        for (uint64_t until = GetTickCount64() + ms; current == login && GetTickCount64() < until;) {
+            Sleep(100);
+        }
+        return current == login;
+    };
     Endpoints ep = endpoints();
 
     auto code = http::post_form(ep.device_url, ep.device_form);
@@ -266,12 +281,14 @@ void run_device_code_login(const EventChannel& tx) {
     if (user_code.empty() || device_code.empty()) {
         return fail("Microsoft returned an empty device code.");
     }
-    tx.send(events::MsDeviceCode{user_code, val["verification_uri"].str("https://www.microsoft.com/link"), static_cast<uint32_t>(expires_in)});
+    tx.send(events::MsDeviceCode{login, user_code, val["verification_uri"].str("https://www.microsoft.com/link"), static_cast<uint32_t>(expires_in)});
 
     std::string poll_form = "grant_type=urn:ietf:params:oauth:grant-type:device_code&client_id=" + url_encode(ep.client_id) + "&device_code=" + url_encode(device_code);
     uint64_t deadline = GetTickCount64() + expires_in * 1000;
     while (GetTickCount64() < deadline) {
-        Sleep(static_cast<DWORD>(interval * 1000));
+        if (!wait(interval * 1000)) {
+            return;
+        }
         auto poll = http::post_form(ep.token_url, poll_form);
         if (!poll) {
             continue;
@@ -281,7 +298,7 @@ void run_device_code_login(const EventChannel& tx) {
             if (!acc) {
                 return fail(acc.error);
             }
-            tx.send(events::MsSignedIn{std::move(*acc)});
+            tx.send(events::MsSignedIn{login, std::move(*acc)});
             return;
         }
         std::string err = poll->value["error"].str();
@@ -312,8 +329,9 @@ void spawn_avatar_fetch(std::string uuid, EventChannel tx) {
     }).detach();
 }
 
-void spawn_device_code_login(EventChannel tx) {
-    std::thread([tx = std::move(tx)] { run_device_code_login(tx); }).detach();
+void spawn_device_code_login(LoginCounter current, EventChannel tx) {
+    uint32_t login = ++*current;
+    std::thread([current = std::move(current), login, tx = std::move(tx)] { run_device_code_login(*current, login, tx); }).detach();
 }
 
 Result<Account> refresh_account(const Account& account) {
@@ -324,7 +342,10 @@ Result<Account> refresh_account(const Account& account) {
     Endpoints ep = endpoints();
     auto res = http::post_form(ep.token_url, "client_id=" + url_encode(ep.client_id) + "&scope=" + url_encode(ep.refresh_scope) + "&grant_type=refresh_token&refresh_token=" + url_encode(account.refresh_token));
     if (!res) {
-        return R::fail(res.error);
+        return R::fail_from(res);
+    }
+    if (res->status == 429 || res->status >= 500) {
+        return http_failure("Microsoft sign-in is unavailable", res->status);
     }
     if (res->status != 200) {
         return R::fail("Session expired. Please sign in again.");

@@ -27,6 +27,7 @@ public:
 
     void tick();
     void drain_events();
+    void open_link(const std::string& link);
     void tray_command(UINT cmd);
 
     void mouse_move(LPARAM lp);
@@ -55,9 +56,17 @@ private:
     void set_tab(Tab tab);
     void set_settings_sub(SettingsSub sub);
     void start_login();
+    void cancel_login();
+    void close_modal();
     void start_launch(std::optional<std::string> server_addr);
     void add_server_from_input();
     void ping_servers();
+    void remove_server(size_t index);
+    void sync_servers();
+    void pick_dir(std::string& dir, const char* note);
+    bool confirm_reset(Hit::Kind action);
+    void apply_settings();
+    void show_failure(const events::GameState& ev) const;
     void show_version_presence();
     void update_ram(const MousePoint& at);
     std::string* focused_text();
@@ -71,5 +80,7 @@ private:
     Tray tray_;
     DiscordRpc discord_;
     EventChannel events_;
+    std::shared_ptr<std::atomic<uint32_t>> login_ = std::make_shared<std::atomic<uint32_t>>(0);
+    std::optional<uint8_t> link_launch_action_;
     bool tracking_mouse_ = false;
 };

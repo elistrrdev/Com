@@ -1,5 +1,34 @@
 #include "launcher/painter.h"
 
+namespace {
+
+constexpr uint32_t ONLINE_GREEN = 0x3ad17a;
+constexpr uint32_t OFFLINE_RED = 0xe06c75;
+
+uint32_t ping_color(PingState state) {
+    switch (state) {
+    case PingState::Online:
+        return ONLINE_GREEN;
+    case PingState::Offline:
+        return OFFLINE_RED;
+    default:
+        return colors::TEXT_DIM;
+    }
+}
+
+std::string ping_label(const ServerEntry& server) {
+    switch (server.ping) {
+    case PingState::Online:
+        return server.online ? std::to_string(*server.online) + " Online" : "Online";
+    case PingState::Offline:
+        return "Offline";
+    default:
+        return "Checking...";
+    }
+}
+
+}
+
 void Painter::draw_servers() {
     put_text("Servers", fmt_.title, rect(20.0f, 82.0f, 200.0f, 38.0f), colors::TEXT_PRIMARY);
     float refresh_x = w_ - 20.0f - 34.0f;
@@ -23,24 +52,29 @@ void Painter::draw_servers() {
         put_text("Type a server address above and click + Add to save it to %APPDATA%\\Com-Client\\config\\servers.json.", fmt_.body, rect(42.0f, 198.0f, w_ - 84.0f, 40.0f), colors::TEXT_MUTED);
         return;
     }
+    rt_->PushAxisAlignedClip(rect(0.0f, SERVERS_TOP, w_, std::max(footer_y_ - SERVERS_TOP, 1.0f)), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     for (size_t i = 0; i < state_.servers.size(); ++i) {
         draw_server_card(i, state_.servers[i]);
     }
+    rt_->PopAxisAlignedClip();
+    draw_scrollbar(state_.scroll_servers, state_.max_scroll_servers());
 }
 
 void Painter::draw_server_card(size_t i, const ServerEntry& srv) {
-    float card_w = (w_ - 40.0f - 16.0f * 2.0f) / 3.0f;
-    float x0 = 20.0f + static_cast<float>(i % 3) * (card_w + 16.0f);
-    float y0 = 140.0f + static_cast<float>(i / 3) * 126.0f;
+    D2D1_RECT_F area = server_card_rect(i, w_, state_.scroll_servers);
+    float card_w = area.right - area.left;
+    float x0 = area.left;
+    float y0 = area.top;
     bool hov = hovered({Hit::SrvPlay, i}) || hovered({Hit::SrvDelete, i});
     D2D1_ROUNDED_RECT card = rrect(x0, y0, card_w, 110.0f, 10.0f);
     fill_rr(card, hov ? colors::BG_ELEVATED : colors::BG_SURFACE);
     stroke_rr(card, colors::BORDER_STRONG);
-    rt_->FillEllipse(D2D1_ELLIPSE{pt(x0 + 20.0f, y0 + 20.0f), 4.5f, 4.5f}, brush(0x3ad17a));
-    std::string online = srv.online ? std::to_string(*srv.online) + " Online" : "Ready";
+    rt_->FillEllipse(D2D1_ELLIPSE{pt(x0 + 20.0f, y0 + 20.0f), 4.5f, 4.5f}, brush(ping_color(srv.ping)));
+    std::string online = ping_label(srv);
     put_text(online, fmt_.small_left, rect(x0 + 30.0f, y0 + 10.0f, 120.0f, 20.0f), colors::TEXT_PRIMARY);
     if (hov) {
-        icons::draw_close(canvas_, brush(colors::TEXT_MUTED), x0 + card_w - 19.0f, y0 + 19.0f, 3.8f);
+        bool armed = state_.remove_server_confirm && state_.remove_server_confirm->index == i;
+        icons::draw_close(canvas_, brush(armed ? OFFLINE_RED : colors::TEXT_MUTED), x0 + card_w - 19.0f, y0 + 19.0f, 3.8f);
     }
     D2D1_ROUNDED_RECT badge = rrect(x0 + 14.0f, y0 + 58.0f, 34.0f, 34.0f, 7.0f);
     fill_rr(badge, colors::SECONDARY, 0.25f);

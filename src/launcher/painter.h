@@ -69,10 +69,10 @@ private:
     void draw_settings_game_advanced();
     void draw_settings_launcher();
     void draw_settings_reset();
-    void draw_settings_scrollbar();
+    void draw_scrollbar(float scroll, float max_scroll);
     void draw_presets_menu();
     void draw_choice_row(float y, const char* title, const char* desc, std::initializer_list<const char*> labels, uint8_t active, Hit::Kind hit);
-    void draw_dir_row(float y, const char* title, const char* desc, const std::string& value, Hit open_hit, Hit reset_hit);
+    void draw_dir_row(float y, const char* title, const char* desc, const std::string& value, Hit open_hit, Hit reset_hit, Hit pick_hit);
 
     void draw_about();
 

@@ -100,8 +100,31 @@ std::string ensure_file(const std::string& path, const std::string& url, const s
             return files::os_error(err);
         }
     }
-    DWORD err = files::write(path, *bytes);
-    return err ? files::os_error(err) : std::string();
+    return files::write_atomic(path, *bytes) ? std::string() : "Could not save " + path;
+}
+
+uint64_t system_time() {
+    FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    return (static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+}
+
+std::string newest_file(const std::string& dir, const char* pattern, uint64_t since) {
+    std::string newest;
+    WIN32_FIND_DATAW fd;
+    HANDLE find = FindFirstFileW(files::native(files::join(dir, pattern)).c_str(), &fd);
+    if (find == INVALID_HANDLE_VALUE) {
+        return newest;
+    }
+    do {
+        uint64_t written = (static_cast<uint64_t>(fd.ftLastWriteTime.dwHighDateTime) << 32) | fd.ftLastWriteTime.dwLowDateTime;
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && written >= since) {
+            since = written;
+            newest = files::join(dir, narrow(fd.cFileName));
+        }
+    } while (FindNextFileW(find, &fd));
+    FindClose(find);
+    return newest;
 }
 
 void run_custom_cmd(const std::string& cmd, const std::string& version_id, const std::string& game_dir) {
@@ -159,7 +182,7 @@ private:
     void status(const std::string& text) const { tx_.send(events::Status{text}); }
 
     bool fail(const std::string& message) const {
-        tx_.send(events::GameState{HeroState::Error, message});
+        tx_.send(events::GameState{HeroState::Error, message, {}});
         return false;
     }
 
@@ -180,6 +203,11 @@ private:
         }
         status("Refreshing Microsoft session...");
         auto fresh = auth::refresh_account(account_);
+        if (!fresh && fresh.offline) {
+            offline_ = true;
+            tx_.send(events::Toast{"Starting offline", "Servers may not work until your connection is back."});
+            return true;
+        }
         if (!fresh) {
             return fail_with_toast("Session expired", fresh.error);
         }
@@ -189,7 +217,7 @@ private:
     }
 
     bool prepare_java() {
-        auto exe = ensure_jre8([this](const std::string& s) { status(s); });
+        auto exe = ensure_jre8(settings_.active_java_dir(), [this](const std::string& s) { status(s); });
         if (!exe) {
             return fail_with_toast("Java 8 error", exe.error);
         }
@@ -197,11 +225,11 @@ private:
         return true;
     }
 
-    bool load_version_json() {
-        status("Fetching manifest for " + id_ + "...");
+    Result<json::Value> fetch_version_json() const {
+        using R = Result<json::Value>;
         auto manifest = http::get_json(MANIFEST_URL);
         if (!manifest) {
-            return fail(manifest.error);
+            return R::fail_from(manifest);
         }
         std::string url;
         for (const json::Value& entry : manifest->value["versions"].items()) {
@@ -210,21 +238,43 @@ private:
                 break;
             }
         }
-        if (url.empty()) {
-            return fail("Version " + id_ + " not found in Mojang manifest.");
+        if (manifest->status != 200 || url.empty()) {
+            return R::fail("Version " + id_ + " was not found in Mojang's version list.");
         }
+        auto res = http::get_json(url);
+        if (!res) {
+            return R::fail_from(res);
+        }
+        if (res->status != 200 || !is_version_json(res->value)) {
+            return R::fail("Could not download the version details of " + id_ + ".");
+        }
+        return std::move(res->value);
+    }
+
+    static bool is_version_json(const json::Value& v) { return v["mainClass"].is_string() && v["libraries"].is_array(); }
+
+    bool load_version_json() {
         ver_dir_ = files::join(paths::versions_dir(), id_);
         std::string json_path = files::join(ver_dir_, id_ + ".json");
-        if (auto res = http::get_json(url)) {
-            ver_json_ = std::move(res->value);
-            files::write(json_path, json::dump_pretty(ver_json_));
-            return true;
+        std::string error = "No internet connection.";
+        if (!offline_) {
+            status("Fetching manifest for " + id_ + "...");
+            if (auto fetched = fetch_version_json()) {
+                ver_json_ = std::move(*fetched);
+                files::create_dirs(ver_dir_);
+                files::write_atomic(json_path, json::dump_pretty(ver_json_));
+                return true;
+            } else {
+                error = fetched.error;
+                offline_ = fetched.offline;
+            }
         }
         auto cached = files::read_text(json_path);
-        if (!cached) {
-            return fail("Could not download version metadata.");
+        auto parsed = cached ? json::parse(*cached).value : std::nullopt;
+        if (!parsed || !is_version_json(*parsed)) {
+            return fail_with_toast("Could not prepare Minecraft", error + " Start " + id_ + " once with internet, after that it also works offline.");
         }
-        ver_json_ = json::parse(*cached).value.value_or(json::Value());
+        ver_json_ = std::move(*parsed);
         return true;
     }
 
@@ -298,7 +348,7 @@ private:
         if (index["url"].str().empty()) {
             return;
         }
-        std::string index_path = files::join(paths::assets_dir(), "indexes\\" + asset_index_ + ".json");
+        std::string index_path = files::join(settings_.active_assets_dir(), "indexes\\" + asset_index_ + ".json");
         status("Downloading asset index...");
         if (!ensure_file(index_path, index["url"].str(), index["sha1"].str()).empty()) {
             return;
@@ -308,7 +358,7 @@ private:
         if (!parsed) {
             return;
         }
-        std::string objects_dir = files::join(paths::assets_dir(), "objects");
+        std::string objects_dir = files::join(settings_.active_assets_dir(), "objects");
         const auto& objects = (*parsed)["objects"].fields();
         for (size_t i = 0; i < objects.size(); ++i) {
             std::string hash = objects[i].second["hash"].str();
@@ -317,7 +367,7 @@ private:
             }
             std::string prefix = hash.substr(0, 2);
             std::string path = files::join(files::join(objects_dir, prefix), hash);
-            if (files::exists(path)) {
+            if (offline_ || files::exists(path)) {
                 continue;
             }
             if (i % 15 == 0) {
@@ -430,7 +480,7 @@ private:
             {"${auth_player_name}", account_.username},
             {"${version_name}", id_},
             {"${game_directory}", game_dir_},
-            {"${assets_root}", paths::assets_dir()},
+            {"${assets_root}", settings_.active_assets_dir()},
             {"${assets_index_name}", asset_index_},
             {"${auth_uuid}", account_.uuid},
             {"${auth_access_token}", account_.access_token},
@@ -457,7 +507,7 @@ private:
             args.push_back(borderless ? std::to_string(std::max(GetSystemMetrics(SM_CYSCREEN), 480)) : std::to_string(std::max(settings_.res_height, 240u)));
         }
         if (server_addr_) {
-            servers::HostPort target = servers::split_host_port(*server_addr_);
+            servers::HostPort target = servers::resolve(*server_addr_);
             args.push_back("--server");
             args.push_back(target.host);
             args.push_back("--port");
@@ -490,13 +540,18 @@ private:
             fail("Failed to start Java: " + process.error);
             return;
         }
-        tx_.send(events::GameState{HeroState::Running, "Running Minecraft " + id_});
+        uint64_t started = system_time();
+        tx_.send(events::GameState{HeroState::Running, "Running Minecraft " + id_, {}});
         DWORD code = wait_process(*process);
         run_custom_cmd(settings_.post_exit_cmd, id_, game_dir_);
         if (code == 0) {
-            tx_.send(events::GameState{HeroState::Idle, "Launch game to view details."});
+            tx_.send(events::GameState{HeroState::Idle, "Launch game to view details.", {}});
         } else {
-            tx_.send(events::GameState{HeroState::Crashed, "Minecraft exited with code " + std::to_string(static_cast<int32_t>(code)) + "."});
+            std::string report = newest_file(files::join(game_dir_, "crash-reports"), "*.txt", started);
+            if (report.empty()) {
+                report = newest_file(game_dir_, "hs_err_pid*.log", started);
+            }
+            tx_.send(events::GameState{HeroState::Crashed, "Minecraft exited with code " + std::to_string(static_cast<int32_t>(code)) + ".", report});
         }
     }
 
@@ -519,6 +574,7 @@ private:
     std::vector<std::string> classpath_;
     std::vector<const char*> tweaks_;
     bool has_mod_ = false;
+    bool offline_ = false;
 };
 
 }

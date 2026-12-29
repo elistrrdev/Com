@@ -23,6 +23,16 @@ std::optional<uint32_t> read_u32(HKEY root, const char* subkey, const char* name
     return val;
 }
 
+void write_sz(HKEY root, const char* subkey, const char* name, const std::string& value) {
+    std::wstring v = wide(value);
+    DWORD size = static_cast<DWORD>((v.size() + 1) * sizeof(wchar_t));
+    RegSetKeyValueW(root, wide(subkey).c_str(), wide(name).c_str(), REG_SZ, v.c_str(), size);
+}
+
+void remove_value(HKEY root, const char* subkey, const char* name) {
+    RegDeleteKeyValueW(root, wide(subkey).c_str(), wide(name).c_str());
+}
+
 }
 
 std::span<const uint8_t> load_resource(int id) {

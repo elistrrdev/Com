@@ -40,6 +40,9 @@ int run_uninstaller(const std::string& dir) {
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, wide(version::UNINSTALL_REG_KEY).c_str(), KEY_WOW64_64KEY, 0);
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, wide(version::APP_REG_KEY).c_str(), KEY_WOW64_64KEY, 0);
 
+    RegDeleteTreeW(HKEY_CURRENT_USER, wide(version::URL_SCHEME_REG_KEY).c_str());
+    registry::remove_value(HKEY_CURRENT_USER, version::RUN_REG_KEY, version::RUN_VALUE_NAME);
+
     std::string data = paths::data_root();
     if (files::exists(data)) {
         std::string question = "Do you also want to remove the Com user data?\n\nThis deletes saved settings, accounts, versions, worlds, and JRE in:\n" + data;

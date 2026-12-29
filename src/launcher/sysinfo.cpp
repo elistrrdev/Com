@@ -1,7 +1,6 @@
 #include "launcher/sysinfo.h"
 
 #include "shared/files.h"
-#include "shared/paths.h"
 #include "shared/system.h"
 
 namespace {
@@ -39,8 +38,8 @@ void detect_gpu(SysInfo& info) {
     info.gpu = "Unknown GPU";
 }
 
-std::string detect_java() {
-    if (files::exists(files::join(paths::java8_dir(), "bin\\java.exe"))) {
+std::string detect_java(const std::string& java_dir) {
+    if (files::exists(files::join(java_dir, "bin\\java.exe"))) {
         return "JRE 8";
     }
     auto home = files::env(L"JAVA_HOME");
@@ -52,7 +51,7 @@ std::string detect_java() {
 
 }
 
-SysInfo SysInfo::gather() {
+SysInfo SysInfo::gather(const std::string& java_dir) {
     constexpr char CPU_KEY[] = "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0";
     SysInfo info;
     info.cpu = read_hklm_sz(CPU_KEY, "ProcessorNameString");
@@ -73,7 +72,7 @@ SysInfo SysInfo::gather() {
     info.ram_gb = static_cast<uint64_t>(std::max(std::round(static_cast<double>(total) / GIB), 1.0));
     info.ram_label = std::to_string(info.ram_gb) + " GB System Memory";
     detect_gpu(info);
-    info.java_label = detect_java();
+    info.java_label = detect_java(java_dir);
     info.locale = "en-US";
     return info;
 }

@@ -183,7 +183,7 @@ void Painter::draw_release_card() {
     put_text(std::string("Launcher v") + version::APP_VERSION, fmt_.title, rect(42.0f, 294.0f, w_ - 220.0f, 34.0f), colors::TEXT_PRIMARY);
     put_text("29 DEC 2026", fmt_.small_right, rect(w_ - 190.0f, 294.0f, 148.0f, 28.0f), colors::TEXT_MUTED);
     put_text(
-        "Welcome to Com!\n\nThis build includes the full Com Client launcher: Microsoft OAuth2 device code login with DPAPI storage, live server ping and servers.dat sync, managed Java 8, Mojang 1.7.10/1.8.9 downloads, Discord Rich Presence, and silent GitHub tag auto-updates.\n\nClick the arrow on the launch button to switch between 1.8.9 and 1.7.10.",
+        "Welcome to Com Client!\n\nSign in with your Microsoft account and press the launch button. Com Client sets up Minecraft, Java and all mods for you and keeps them up to date.\n\nClick the arrow on the launch button to switch between 1.8.9 and 1.7.10. After the first start, both versions also start without internet.",
         fmt_.body,
         rect(42.0f, 342.0f, w_ - 84.0f, 130.0f),
         0xd7dce6);

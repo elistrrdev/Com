@@ -171,14 +171,15 @@ HitTester::Found HitTester::servers() const {
     if (state_.servers.empty() && over(20.0f, 142.0f, w_ - 40.0f, 120.0f)) {
         return Hit::None;
     }
-    float card_w = (w_ - 40.0f - 16.0f * 2.0f) / 3.0f;
+    if (y_ < SERVERS_TOP || y_ > h_ - FOOTER_H) {
+        return std::nullopt;
+    }
     for (size_t i = 0; i < state_.servers.size(); ++i) {
-        float x0 = 20.0f + static_cast<float>(i % 3) * (card_w + 16.0f);
-        float y0 = 140.0f + static_cast<float>(i / 3) * 126.0f;
-        if (over(x0 + card_w - 30.0f, y0 + 8.0f, 22.0f, 22.0f)) {
+        D2D1_RECT_F card = server_card_rect(i, w_, state_.scroll_servers);
+        if (over(card.right - 30.0f, card.top + 8.0f, 22.0f, 22.0f)) {
             return Hit(Hit::SrvDelete, i);
         }
-        if (over(x0, y0, card_w, 110.0f)) {
+        if (inside(x_, y_, card)) {
             return Hit(Hit::SrvPlay, i);
         }
     }
@@ -269,8 +270,10 @@ HitTester::Found HitTester::settings_launcher() const {
     Found hit = first_hit(x_, y_, {
         {rect(320.0f, 340.0f - sc, 310.0f, 30.0f), Hit::SetGameDirOpen},
         {rect(640.0f, 340.0f - sc, 32.0f, 30.0f), Hit::SetGameDirReset},
+        {rect(682.0f, 340.0f - sc, 90.0f, 30.0f), Hit::SetGameDirPick},
         {rect(320.0f, 404.0f - sc, 310.0f, 30.0f), Hit::SetDownloadsDirOpen},
         {rect(640.0f, 404.0f - sc, 32.0f, 30.0f), Hit::SetDownloadsDirReset},
+        {rect(682.0f, 404.0f - sc, 90.0f, 30.0f), Hit::SetDownloadsDirPick},
     });
     if (hit || !advanced) {
         return hit;
@@ -278,6 +281,7 @@ HitTester::Found HitTester::settings_launcher() const {
     return first_hit(x_, y_, {
         {rect(320.0f, 660.0f - sc, 310.0f, 30.0f), Hit::SetJreDirOpen},
         {rect(640.0f, 660.0f - sc, 32.0f, 30.0f), Hit::SetJreDirReset},
+        {rect(682.0f, 660.0f - sc, 90.0f, 30.0f), Hit::SetJreDirPick},
     });
 }
 

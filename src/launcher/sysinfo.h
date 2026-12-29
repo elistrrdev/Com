@@ -10,5 +10,5 @@ struct SysInfo {
     std::string java_label;
     std::string locale;
 
-    static SysInfo gather();
+    static SysInfo gather(const std::string& java_dir);
 };

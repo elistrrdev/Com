@@ -1,5 +1,7 @@
 #include "launcher/ui_state.h"
 
+#include "launcher/geometry.h"
+
 void UiState::push_toast(std::string title, std::string subtitle) {
     toast = ToastState{std::move(title), std::move(subtitle), 5};
 }
@@ -26,4 +28,9 @@ float UiState::max_scroll_settings() const {
     default:
         return 0.0f;
     }
+}
+
+float UiState::max_scroll_servers() const {
+    float rows = static_cast<float>((servers.size() + 2) / 3);
+    return std::max(140.0f + rows * SERVER_ROW_H - (static_cast<float>(BASE_HEIGHT) - FOOTER_H), 0.0f);
 }

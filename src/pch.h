@@ -14,6 +14,7 @@
 #include <tlhelp32.h>
 #include <uxtheme.h>
 #include <winhttp.h>
+#include <windns.h>
 #include <wrl/client.h>
 
 #include <algorithm>

@@ -42,7 +42,7 @@ void Painter::draw_settings() {
         break;
     }
     rt_->PopAxisAlignedClip();
-    draw_settings_scrollbar();
+    draw_scrollbar(state_.scroll_settings, state_.max_scroll_settings());
     if (state_.presets_open && state_.settings_sub == SettingsSub::Game) {
         draw_presets_menu();
     }
@@ -111,7 +111,7 @@ void Painter::draw_choice_row(float y, const char* title, const char* desc, std:
     }
 }
 
-void Painter::draw_dir_row(float y, const char* title, const char* desc, const std::string& value, Hit open_hit, Hit reset_hit) {
+void Painter::draw_dir_row(float y, const char* title, const char* desc, const std::string& value, Hit open_hit, Hit reset_hit, Hit pick_hit) {
     float sc = state_.scroll_settings;
     section(title, desc, y - sc, 260.0f, 280.0f);
     D2D1_ROUNDED_RECT path_rr = rrect(320.0f, y + 4.0f - sc, 310.0f, 30.0f, 7.0f);
@@ -123,6 +123,7 @@ void Painter::draw_dir_row(float y, const char* title, const char* desc, const s
     fill_rr(reset_rr, hovered(reset_hit) ? colors::BG_HOVER : colors::BG_ELEVATED);
     stroke_rr(reset_rr, colors::BORDER_STRONG);
     icons::draw_refresh(canvas_, brush(colors::TEXT_MUTED), 656.0f, y + 19.0f - sc, 5.8f);
+    button(682.0f, y + 4.0f - sc, 90.0f, 30.0f, "Change", false, hovered(pick_hit));
 }
 
 void Painter::draw_settings_launcher() {
@@ -130,13 +131,13 @@ void Painter::draw_settings_launcher() {
     draw_choice_row(144.0f, "On Game Launch", "Which action should we do upon launch?", {"Keep Open", "Minimize", "Hide"}, s.on_game_launch, Hit::SetOnLaunch);
     draw_choice_row(208.0f, "On Game Close", "Which action when you close your game?", {"Keep State", "Restore", "Close"}, s.on_game_close, Hit::SetOnClose);
     draw_choice_row(272.0f, "Discord Rich Presence", "Show your Com activity on Discord.", {"Enabled", "Hidden", "Disabled"}, s.discord_rpc, Hit::SetDiscord);
-    draw_dir_row(336.0f, "Game Directory", "Isolated Minecraft folder for Com.", s.game_dir, Hit::SetGameDirOpen, Hit::SetGameDirReset);
-    draw_dir_row(400.0f, "Downloads Directory", "Folder for downloaded assets.", s.downloads_dir, Hit::SetDownloadsDirOpen, Hit::SetDownloadsDirReset);
+    draw_dir_row(336.0f, "Game Directory", "Isolated Minecraft folder for Com.", s.game_dir, Hit::SetGameDirOpen, Hit::SetGameDirReset, Hit::SetGameDirPick);
+    draw_dir_row(400.0f, "Downloads Directory", "Folder for downloaded assets.", s.downloads_dir, Hit::SetDownloadsDirOpen, Hit::SetDownloadsDirReset, Hit::SetDownloadsDirPick);
     if (s.show_advanced) {
         draw_choice_row(464.0f, "On System Startup", "Behavior when your system starts.", {"Focus", "Open Hidden", "Keep Closed"}, s.on_system_startup, Hit::SetStartup);
         draw_choice_row(528.0f, "Deep Link Behavior", "Action on launch from a deep link.", {"Use Current", "Keep Open", "Minimize", "Hide"}, s.deep_link_behavior, Hit::SetDeepBehavior);
         draw_choice_row(592.0f, "Deep Link Version", "Version when link omits one.", {"Use Selected Version", "Use Recommended Version"}, s.deep_link_version, Hit::SetDeepVersion);
-        draw_dir_row(656.0f, "JRE Directory", "Managed Java 8 folder.", s.jre_dir, Hit::SetJreDirOpen, Hit::SetJreDirReset);
+        draw_dir_row(656.0f, "JRE Directory", "Managed Java 8 folder.", s.jre_dir, Hit::SetJreDirOpen, Hit::SetJreDirReset, Hit::SetJreDirPick);
     }
 }
 
@@ -158,21 +159,20 @@ void Painter::draw_settings_reset() {
         auto danger = [&](float x, bool armed, const char* label, Hit hit) { button(x, 286.0f, bw, 34.0f, armed ? "Click to confirm" : label, false, hovered(hit), true); };
         put_text("Reset All", fmt_.section, rect(20.0f, 282.0f, 260.0f, 22.0f), colors::TEXT_PRIMARY);
         put_text("Warning: deletes Minecraft or launcher data. Click twice to confirm.", fmt_.body, rect(20.0f, 306.0f, 280.0f, 48.0f), colors::TEXT_MUTED);
-        danger(320.0f, state_.confirm_reset_all, "Reset All", Hit::ResetAll);
-        danger(x1, state_.confirm_reset_game, "Reset Game Directory", Hit::ResetGameDir);
-        danger(x2, state_.confirm_reset_launcher, "Reset Launcher", Hit::ResetLauncherFull);
+        danger(320.0f, state_.reset_armed(Hit::ResetAll), "Reset All", Hit::ResetAll);
+        danger(x1, state_.reset_armed(Hit::ResetGameDir), "Reset Game Directory", Hit::ResetGameDir);
+        danger(x2, state_.reset_armed(Hit::ResetLauncherFull), "Reset Launcher", Hit::ResetLauncherFull);
     }
 }
 
-void Painter::draw_settings_scrollbar() {
-    float max_sc = state_.max_scroll_settings();
+void Painter::draw_scrollbar(float scroll, float max_sc) {
     if (max_sc <= 0.0f) {
         return;
     }
     float track_top = 136.0f;
     float track_h = footer_y_ - track_top - 8.0f;
     float thumb_h = std::max(track_h * (track_h / (track_h + max_sc)), 36.0f);
-    float frac = std::clamp(state_.scroll_settings / max_sc, 0.0f, 1.0f);
+    float frac = std::clamp(scroll / max_sc, 0.0f, 1.0f);
     float thumb_y = track_top + frac * (track_h - thumb_h);
     fill_rr(rrect(w_ - 8.0f, thumb_y, 4.0f, thumb_h, 2.0f), colors::BORDER_STRONG, 0.9f);
 }

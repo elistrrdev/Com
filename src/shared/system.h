@@ -4,6 +4,8 @@ namespace registry {
 
 std::string read_sz(HKEY root, const char* subkey, const char* name, DWORD extra_flags = 0);
 std::optional<uint32_t> read_u32(HKEY root, const char* subkey, const char* name);
+void write_sz(HKEY root, const char* subkey, const char* name, const std::string& value);
+void remove_value(HKEY root, const char* subkey, const char* name);
 
 }
 

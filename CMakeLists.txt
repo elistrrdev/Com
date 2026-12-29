@@ -27,7 +27,7 @@ target_precompile_headers(com-shared PRIVATE src/pch.h)
 add_executable(Com WIN32 ${LAUNCHER_SOURCES} src/launcher/launcher.rc)
 com_options(Com)
 target_precompile_headers(Com REUSE_FROM com-shared)
-target_link_libraries(Com PRIVATE com-shared advapi32 bcrypt comctl32 crypt32 d2d1 dwmapi dwrite gdi32 ole32 shell32 user32 uxtheme winhttp ws2_32)
+target_link_libraries(Com PRIVATE com-shared advapi32 bcrypt comctl32 crypt32 d2d1 dnsapi dwmapi dwrite gdi32 ole32 shell32 user32 uxtheme winhttp ws2_32)
 target_link_options(Com PRIVATE /MANIFEST:NO /GUARD:CF)
 file(GLOB_RECURSE ASSETS CONFIGURE_DEPENDS assets/*.png assets/*.ico assets/fonts/Barlow/*.ttf)
 set_property(SOURCE src/launcher/launcher.rc PROPERTY OBJECT_DEPENDS

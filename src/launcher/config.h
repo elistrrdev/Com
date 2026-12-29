@@ -29,14 +29,23 @@ struct Settings {
     static Settings load();
     void save() const;
     std::string active_game_dir() const;
+    std::string active_assets_dir() const;
+    std::string active_java_dir() const;
     void reset_game();
     void reset_launcher();
+};
+
+enum class PingState {
+    Checking,
+    Online,
+    Offline,
 };
 
 struct ServerEntry {
     std::string name;
     std::string address;
     std::optional<uint32_t> online;
+    PingState ping = PingState::Checking;
 };
 
 std::vector<ServerEntry> load_servers();

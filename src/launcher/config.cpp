@@ -59,7 +59,7 @@ json::Value to_json(uint8_t v) { return static_cast<uint32_t>(v); }
 void save_config(const char* name, const json::Value& v) {
     std::string dir = paths::config_dir();
     files::create_dirs(dir);
-    files::write(files::join(dir, name), json::dump_pretty(v));
+    files::write_atomic(files::join(dir, name), json::dump_pretty(v));
 }
 
 std::optional<json::Value> load_config(const char* name) {
@@ -121,6 +121,15 @@ void Settings::reset_game() {
 
 std::string Settings::active_game_dir() const {
     return text::trim(game_dir).empty() ? paths::game_dir() : game_dir;
+}
+
+std::string Settings::active_assets_dir() const {
+    bool custom = !text::trim(downloads_dir).empty() && !text::iequals(downloads_dir, paths::downloads_dir());
+    return custom ? files::join(downloads_dir, "assets") : paths::assets_dir();
+}
+
+std::string Settings::active_java_dir() const {
+    return files::join(text::trim(jre_dir).empty() ? paths::jre_dir() : jre_dir, "java8");
 }
 
 void Settings::reset_launcher() {

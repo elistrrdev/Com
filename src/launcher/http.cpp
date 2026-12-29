@@ -52,7 +52,7 @@ std::string_view view(const Bytes& b) {
 
 Result<JsonResponse> lenient(Result<Response> res) {
     if (!res) {
-        return Result<JsonResponse>::fail(res.error);
+        return Result<JsonResponse>::fail_from(res);
     }
     auto val = json::parse(view(res->body));
     return JsonResponse{res->status, val ? std::move(*val) : json::Value()};
@@ -83,7 +83,7 @@ Result<Response> request(const wchar_t* method, const std::string& url, const ch
 
     Handle connect(WinHttpConnect(session.get(), wide(parsed->host).c_str(), parsed->port, 0));
     if (!connect) {
-        return R::fail("Could not connect to " + parsed->host);
+        return R::fail_offline("Could not connect to " + parsed->host);
     }
 
     DWORD flags = WINHTTP_FLAG_REFRESH | (parsed->secure ? WINHTTP_FLAG_SECURE : 0);
@@ -95,27 +95,40 @@ Result<Response> request(const wchar_t* method, const std::string& url, const ch
     void* data = body.empty() ? WINHTTP_NO_REQUEST_DATA : const_cast<char*>(body.data());
     DWORD len = static_cast<DWORD>(body.size());
     if (!WinHttpSendRequest(req.get(), headers_w.c_str(), static_cast<DWORD>(headers_w.size()), data, len, len, 0) || !WinHttpReceiveResponse(req.get(), nullptr)) {
-        return R::fail("Request failed for " + parsed->host);
+        return R::fail_offline("No connection to " + parsed->host + ".");
     }
 
     DWORD status = 0;
     DWORD status_len = sizeof(status);
     WinHttpQueryHeaders(req.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &status_len, nullptr);
 
+    DWORD expected = 0;
+    DWORD expected_len = sizeof(expected);
+    bool sized = WinHttpQueryHeaders(req.get(), WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &expected, &expected_len, nullptr) != 0;
+    auto cut_off = [&] { return R::fail_offline("The download from " + parsed->host + " was cut off."); };
+
     Response out{status, {}};
     while (true) {
         DWORD avail = 0;
-        if (!WinHttpQueryDataAvailable(req.get(), &avail) || avail == 0) {
+        if (!WinHttpQueryDataAvailable(req.get(), &avail)) {
+            return cut_off();
+        }
+        if (avail == 0) {
             break;
         }
         size_t at = out.body.size();
         out.body.resize(at + avail);
         DWORD got = 0;
-        bool ok = WinHttpReadData(req.get(), out.body.data() + at, avail, &got) != 0;
-        out.body.resize(at + (ok ? got : 0));
-        if (!ok || got == 0) {
+        if (!WinHttpReadData(req.get(), out.body.data() + at, avail, &got)) {
+            return cut_off();
+        }
+        out.body.resize(at + got);
+        if (got == 0) {
             break;
         }
+    }
+    if (sized && out.body.size() < expected) {
+        return cut_off();
     }
     return out;
 }
@@ -123,7 +136,7 @@ Result<Response> request(const wchar_t* method, const std::string& url, const ch
 Result<Bytes> get_bytes(const std::string& url) {
     auto res = request(L"GET", url, nullptr, {}, {});
     if (!res) {
-        return Result<Bytes>::fail(res.error);
+        return Result<Bytes>::fail_from(res);
     }
     if (res->status != 200) {
         return Result<Bytes>::fail("HTTP " + std::to_string(res->status) + " for " + url);
@@ -134,7 +147,7 @@ Result<Bytes> get_bytes(const std::string& url) {
 Result<JsonResponse> get_json(const std::string& url, const std::string& bearer) {
     auto res = request(L"GET", url, nullptr, {}, bearer);
     if (!res) {
-        return Result<JsonResponse>::fail(res.error);
+        return Result<JsonResponse>::fail_from(res);
     }
     auto val = json::parse(view(res->body));
     if (!val) {

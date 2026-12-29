@@ -1,5 +1,7 @@
 #include "launcher/app.h"
 #include "launcher/icons.h"
+#include "launcher/integration.h"
+#include "launcher/updater.h"
 #include "launcher/window.h"
 #include "shared/paths.h"
 #include "shared/resource_ids.h"
@@ -10,6 +12,9 @@ namespace {
 constexpr wchar_t WINDOW_CLASS[] = L"ComClientWindow";
 constexpr UINT_PTR TIMER_TOAST = 1;
 constexpr UINT_PTR TIMER_EVENTS = 2;
+constexpr ULONG_PTR COPY_LINK = 1;
+constexpr DWORD MAX_LINK_BYTES = 2048;
+constexpr uint8_t STARTUP_HIDDEN = 1;
 
 std::unique_ptr<App> app;
 
@@ -73,6 +78,13 @@ bool app_message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             show_window(hwnd);
         }
         return true;
+    case WM_COPYDATA: {
+        const COPYDATASTRUCT& data = *reinterpret_cast<const COPYDATASTRUCT*>(lp);
+        if (data.dwData == COPY_LINK && data.lpData && data.cbData <= MAX_LINK_BYTES) {
+            app->open_link(std::string(static_cast<const char*>(data.lpData), data.cbData));
+        }
+        return true;
+    }
     case WM_COMMAND:
         app->tray_command(LOWORD(wp));
         return true;
@@ -141,7 +153,19 @@ HWND create_main_window(HINSTANCE instance) {
     return CreateWindowExW(0, WINDOW_CLASS, wide(version::APP_NAME).c_str(), WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, BASE_WIDTH, BASE_HEIGHT, nullptr, nullptr, instance, nullptr);
 }
 
-void run(HINSTANCE instance) {
+void hand_over(HWND running, const integration::StartArgs& args) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(running, &pid);
+    AllowSetForegroundWindow(pid);
+    if (!args.link.empty()) {
+        COPYDATASTRUCT data{COPY_LINK, static_cast<DWORD>(args.link.size()), const_cast<char*>(args.link.data())};
+        SendMessageTimeoutW(running, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data), SMTO_ABORTIFHUNG, 5000, nullptr);
+    } else if (!args.system_startup) {
+        show_window(running);
+    }
+}
+
+void run(HINSTANCE instance, const integration::StartArgs& args) {
     paths::ensure_data_layout();
     HWND hwnd = create_main_window(instance);
     if (!hwnd) {
@@ -156,14 +180,24 @@ void run(HINSTANCE instance) {
     state.settings = Settings::load();
     state.servers = load_servers();
     state.accounts = AccountsStore::load();
-    state.sysinfo = SysInfo::gather();
+    state.sysinfo = SysInfo::gather(state.settings.active_java_dir());
     Renderer renderer;
     if (FAILED(renderer.init())) {
         return;
     }
+    bool hidden = args.system_startup && state.settings.on_system_startup == STARTUP_HIDDEN;
+    integration::register_links();
+    if (updater::is_installed_copy()) {
+        integration::sync_startup(state.settings);
+    }
     app = std::make_unique<App>(hwnd, dpi, std::move(state), std::move(renderer));
 
-    ShowWindow(hwnd, SW_SHOW);
+    if (!hidden) {
+        ShowWindow(hwnd, SW_SHOW);
+    }
+    if (!args.link.empty()) {
+        app->open_link(args.link);
+    }
     InvalidateRect(hwnd, nullptr, FALSE);
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
@@ -179,17 +213,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
 
+    integration::StartArgs args = integration::parse_command_line();
     std::wstring mutex_name = wide(version::SINGLE_INSTANCE_MUTEX);
     CreateMutexW(nullptr, FALSE, mutex_name.c_str());
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         if (HWND running = FindWindowW(WINDOW_CLASS, nullptr)) {
-            show_window(running);
+            hand_over(running, args);
         }
         return 0;
     }
 
     if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
-        run(instance);
+        run(instance, args);
         CoUninitialize();
     }
     ExitProcess(0);

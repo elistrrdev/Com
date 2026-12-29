@@ -2,7 +2,6 @@
 
 #include "launcher/http.h"
 #include "shared/files.h"
-#include "shared/paths.h"
 #include "shared/zip.h"
 
 namespace {
@@ -55,8 +54,7 @@ R resolve_adoptium_github_url() {
 
 }
 
-Result<std::string> ensure_jre8(const StatusFn& status) {
-    std::string dest = paths::java8_dir();
+Result<std::string> ensure_jre8(const std::string& dest, const StatusFn& status) {
     std::string exe = files::join(dest, "bin\\java.exe");
     if (files::exists(exe)) {
         return exe;
@@ -74,7 +72,7 @@ Result<std::string> ensure_jre8(const StatusFn& status) {
     if (!bytes) {
         return R::fail(bytes.error);
     }
-    status("Extracting Java 8 into %APPDATA%\\Com-Client\\jre\\java8...");
+    status("Extracting Java 8...");
     files::remove_tree(dest);
     auto extracted = zip::extract_strip_top(*bytes, dest);
     if (!extracted) {

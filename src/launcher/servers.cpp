@@ -1,8 +1,7 @@
 #include "launcher/servers.h"
 
 #include "launcher/json.h"
-#include "shared/files.h"
-#include "shared/paths.h"
+#include "shared/text.h"
 
 namespace servers {
 
@@ -28,8 +27,14 @@ public:
         if (GetAddrInfoW(wide(target.host).c_str(), std::to_wstring(target.port).c_str(), &hints, &info) != 0 || !info) {
             return false;
         }
-        sock_ = socket(info->ai_family, SOCK_STREAM, IPPROTO_TCP);
-        bool ok = sock_ != INVALID_SOCKET && connect_with_timeout(info->ai_addr, static_cast<int>(info->ai_addrlen));
+        bool ok = false;
+        for (const ADDRINFOW* at = info; at && !ok; at = at->ai_next) {
+            if (sock_ != INVALID_SOCKET) {
+                closesocket(sock_);
+            }
+            sock_ = socket(at->ai_family, SOCK_STREAM, IPPROTO_TCP);
+            ok = sock_ != INVALID_SOCKET && connect_with_timeout(at->ai_addr, static_cast<int>(at->ai_addrlen));
+        }
         FreeAddrInfoW(info);
         return ok;
     }
@@ -121,22 +126,44 @@ void put_text(Bytes& out, std::string_view s) {
     out.insert(out.end(), s.begin(), s.end());
 }
 
-void put_nbt_str(Bytes& out, std::string_view s) {
-    put_u16(out, s.size());
-    put_text(out, s);
+HostPort split_host_port(std::string_view addr) {
+    std::string_view trimmed = text::trim(addr);
+    size_t colon = trimmed.rfind(':');
+    if (colon != std::string_view::npos) {
+        auto port = text::parse_u32(trimmed.substr(colon + 1));
+        if (port && *port <= 65535) {
+            return {std::string(trimmed.substr(0, colon)), static_cast<uint16_t>(*port)};
+        }
+    }
+    return {std::string(trimmed), 25565};
 }
 
-void put_nbt_tag_str(Bytes& out, std::string_view name, std::string_view val) {
-    out.push_back(8);
-    put_nbt_str(out, name);
-    put_nbt_str(out, val);
+std::optional<HostPort> lookup_srv(const std::string& host) {
+    DNS_RECORDW* records = nullptr;
+    std::wstring name = L"_minecraft._tcp." + wide(host);
+    if (DnsQuery_W(name.c_str(), DNS_TYPE_SRV, DNS_QUERY_STANDARD, nullptr, &records, nullptr) != 0) {
+        return std::nullopt;
+    }
+    const DNS_SRV_DATAW* best = nullptr;
+    for (const DNS_RECORDW* r = records; r; r = r->pNext) {
+        if (r->wType == DNS_TYPE_SRV && (!best || r->Data.Srv.wPriority < best->wPriority)) {
+            best = &r->Data.Srv;
+        }
+    }
+    std::optional<HostPort> out;
+    if (best && best->pNameTarget && best->pNameTarget[0] != L'\0') {
+        out = HostPort{narrow(best->pNameTarget), best->wPort};
+    }
+    DnsRecordListFree(records, DnsFreeRecordList);
+    return out;
 }
 
-std::optional<uint32_t> ping_server(const std::string& addr, const std::string& version_id) {
-    HostPort target = split_host_port(addr);
+events::ServerPing ping_server(const std::string& addr, const std::string& version_id) {
+    const events::ServerPing offline{addr, false, std::nullopt};
+    HostPort target = resolve(addr);
     Socket stream;
     if (!stream.connect(target)) {
-        return std::nullopt;
+        return offline;
     }
     Bytes hs;
     put_varint(hs, 0);
@@ -152,71 +179,44 @@ std::optional<uint32_t> ping_server(const std::string& addr, const std::string& 
     pkt.push_back(1);
     pkt.push_back(0);
     if (!stream.write_all(pkt)) {
-        return std::nullopt;
+        return offline;
     }
 
     auto len = stream.read_varint();
     auto id = len ? stream.read_varint() : std::nullopt;
     if (!id || *id != 0) {
-        return std::nullopt;
+        return offline;
     }
     auto json_len = stream.read_varint();
     if (!json_len || *json_len == 0 || *json_len > MAX_STATUS_BYTES) {
-        return std::nullopt;
+        return offline;
     }
     std::string buf(*json_len, '\0');
     if (!stream.read_exact(buf.data(), buf.size())) {
-        return std::nullopt;
+        return offline;
     }
     auto val = json::parse(buf);
-    if (!val || !(*val)["players"].find("max")) {
-        return std::nullopt;
+    if (!val || !val->is_object()) {
+        return offline;
     }
     auto online = (*val)["players"]["online"].as_u64();
-    return online ? std::optional(static_cast<uint32_t>(*online)) : std::nullopt;
+    return {addr, true, online ? std::optional(static_cast<uint32_t>(*online)) : std::nullopt};
 }
 
 }
 
-HostPort split_host_port(std::string_view addr) {
-    std::string_view trimmed = text::trim(addr);
-    size_t colon = trimmed.rfind(':');
-    if (colon != std::string_view::npos) {
-        auto port = text::parse_u32(trimmed.substr(colon + 1));
-        if (port && *port <= 65535) {
-            return {std::string(trimmed.substr(0, colon)), static_cast<uint16_t>(*port)};
-        }
+HostPort resolve(std::string_view addr) {
+    HostPort target = split_host_port(addr);
+    if (target.host.size() != text::trim(addr).size()) {
+        return target;
     }
-    return {std::string(trimmed), 25565};
+    return lookup_srv(target.host).value_or(target);
 }
 
 void spawn_ping_all(const std::vector<ServerEntry>& list, const std::string& version_id, const EventChannel& tx) {
-    for (size_t i = 0; i < list.size(); ++i) {
-        std::thread([i, addr = list[i].address, version_id, tx] {
-            tx.send(events::ServerPing{i, ping_server(addr, version_id)});
-        }).detach();
+    for (const ServerEntry& server : list) {
+        std::thread([addr = server.address, version_id, tx] { tx.send(ping_server(addr, version_id)); }).detach();
     }
-}
-
-DWORD write_servers_dat(const std::vector<ServerEntry>& list, const std::string& game_dir) {
-    Bytes out;
-    out.push_back(10);
-    put_nbt_str(out, "");
-    out.push_back(9);
-    put_nbt_str(out, "servers");
-    out.push_back(10);
-    put_u16(out, list.size() >> 16);
-    put_u16(out, list.size());
-    for (const ServerEntry& s : list) {
-        put_nbt_tag_str(out, "ip", s.address);
-        put_nbt_tag_str(out, "name", s.name);
-        out.push_back(0);
-    }
-    out.push_back(0);
-    if (DWORD err = files::create_dirs(game_dir)) {
-        return err;
-    }
-    return files::write(files::join(game_dir, "servers.dat"), out);
 }
 
 }

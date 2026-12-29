@@ -38,6 +38,11 @@ struct ToastState {
     uint32_t ticks_left = 0;
 };
 
+struct ResetConfirm {
+    Hit::Kind action = Hit::None;
+    uint8_t ticks_left = 0;
+};
+
 struct RemoveConfirm {
     size_t index = 0;
     uint8_t ticks_left = 0;
@@ -72,6 +77,8 @@ struct UiState {
     TextField focused_field = TextField::None;
     bool accounts_open = false;
     std::optional<RemoveConfirm> remove_account_confirm;
+    std::optional<RemoveConfirm> remove_server_confirm;
+    std::optional<ResetConfirm> reset_confirm;
     std::map<std::string, Bytes> avatars;
     bool ms_modal_open = false;
     bool ms_loading = false;
@@ -81,15 +88,15 @@ struct UiState {
     std::string ms_error;
     bool presets_open = false;
     float scroll_settings = 0.0f;
+    float scroll_servers = 0.0f;
     bool ram_dragging = false;
-    bool confirm_reset_all = false;
-    bool confirm_reset_game = false;
-    bool confirm_reset_launcher = false;
     std::optional<ToastState> toast;
 
     void push_toast(std::string title, std::string subtitle);
     void toggle_version();
     uint32_t max_ram_mb() const;
     float max_scroll_settings() const;
+    float max_scroll_servers() const;
+    bool reset_armed(Hit::Kind action) const { return reset_confirm && reset_confirm->action == action; }
     bool hero_busy() const { return hero_state == HeroState::Launching || hero_state == HeroState::Running; }
 };

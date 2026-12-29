@@ -1,10 +1,12 @@
 #include "launcher/app.h"
 
 #include "launcher/auth.h"
+#include "launcher/integration.h"
 #include "launcher/minecraft.h"
 #include "launcher/servers.h"
 #include "launcher/updater.h"
 #include "launcher/window.h"
+#include "shared/files.h"
 
 namespace {
 
@@ -12,6 +14,30 @@ template <class... Fns>
 struct Overloaded : Fns... {
     using Fns::operator()...;
 };
+
+constexpr char RECOMMENDED_VERSION[] = "1.8.9";
+
+template <class Confirm>
+bool count_down(std::optional<Confirm>& confirm) {
+    if (!confirm) {
+        return false;
+    }
+    if (confirm->ticks_left <= 1) {
+        confirm.reset();
+    } else {
+        --confirm->ticks_left;
+    }
+    return true;
+}
+
+void prompt_crash_report(const std::string& report) {
+    std::thread([report] {
+        std::wstring text = L"Minecraft crashed.\n\nDo you want to open the crash report?";
+        if (MessageBoxW(nullptr, text.c_str(), L"Com Client", MB_YESNO | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST) == IDYES) {
+            open_target(report);
+        }
+    }).detach();
+}
 
 float to_dip(int px, float scale) {
     return static_cast<float>(px) / scale;
@@ -72,14 +98,9 @@ void App::tick() {
         --state_.ms_expires_left;
         dirty = true;
     }
-    if (state_.remove_account_confirm) {
-        if (state_.remove_account_confirm->ticks_left <= 1) {
-            state_.remove_account_confirm.reset();
-        } else {
-            --state_.remove_account_confirm->ticks_left;
-        }
-        dirty = true;
-    }
+    dirty |= count_down(state_.remove_account_confirm);
+    dirty |= count_down(state_.remove_server_confirm);
+    dirty |= count_down(state_.reset_confirm);
     if (dirty) {
         redraw();
     }
@@ -111,6 +132,9 @@ bool App::handle_event(AppEvent& event) {
             return false;
         },
         [&](events::MsDeviceCode& ev) {
+            if (ev.login != *login_) {
+                return false;
+            }
             state_.ms_loading = false;
             state_.ms_code = std::move(ev.user_code);
             state_.ms_uri = std::move(ev.verification_uri);
@@ -119,7 +143,9 @@ bool App::handle_event(AppEvent& event) {
             return false;
         },
         [&](events::MsSignedIn& ev) {
-            on_signed_in(ev.account);
+            if (ev.login == *login_) {
+                on_signed_in(ev.account);
+            }
             return false;
         },
         [&](events::MsTokenRefreshed& ev) {
@@ -130,8 +156,10 @@ bool App::handle_event(AppEvent& event) {
             return false;
         },
         [&](events::MsAuthError& ev) {
-            state_.ms_loading = false;
-            state_.ms_error = std::move(ev.message);
+            if (ev.login == *login_) {
+                state_.ms_loading = false;
+                state_.ms_error = std::move(ev.message);
+            }
             return false;
         },
         [&](events::AvatarReady& ev) {
@@ -140,8 +168,11 @@ bool App::handle_event(AppEvent& event) {
             return false;
         },
         [&](events::ServerPing& ev) {
-            if (ev.index < state_.servers.size()) {
-                state_.servers[ev.index].online = ev.online;
+            for (ServerEntry& server : state_.servers) {
+                if (server.address == ev.address) {
+                    server.online = ev.online;
+                    server.ping = ev.reachable ? PingState::Online : PingState::Offline;
+                }
             }
             return false;
         },
@@ -172,18 +203,61 @@ bool App::on_game_state(const events::GameState& ev) {
     state_.status_text = ev.message;
     if (ev.state == HeroState::Running) {
         discord_.update("Playing Minecraft", "Com " + state_.settings.selected_version);
-        if (state_.settings.on_game_launch == 1) {
+        uint8_t action = link_launch_action_.value_or(state_.settings.on_game_launch);
+        if (action == 1) {
             ShowWindow(hwnd_, SW_MINIMIZE);
-        } else if (state_.settings.on_game_launch == 2) {
+        } else if (action == 2) {
             ShowWindow(hwnd_, SW_HIDE);
         }
         return false;
     }
     show_version_presence();
-    if (was_running && state_.settings.on_game_close == 1) {
+    bool failed = ev.state == HeroState::Crashed || ev.state == HeroState::Error;
+    if ((was_running && state_.settings.on_game_close == 1) || (failed && !IsWindowVisible(hwnd_))) {
         show_window(hwnd_);
     }
+    if (was_running && ev.state == HeroState::Crashed) {
+        show_failure(ev);
+    }
     return was_running && state_.settings.on_game_close == 2 && ev.state == HeroState::Idle;
+}
+
+void App::show_failure(const events::GameState& ev) const {
+    const Settings& s = state_.settings;
+    if (ev.crash_report.empty()) {
+        std::string log = files::join(s.active_game_dir(), "logs\\latest.log");
+        if (s.on_game_error == 1 && files::exists(log)) {
+            open_target(log);
+        }
+        return;
+    }
+    if (s.on_game_crash == 0) {
+        prompt_crash_report(ev.crash_report);
+    } else if (s.on_game_crash == 1) {
+        open_target(ev.crash_report);
+    }
+}
+
+void App::open_link(const std::string& link) {
+    show_window(hwnd_);
+    auto parsed = integration::parse_link(link);
+    if (!parsed) {
+        state_.push_toast("Unknown link", "Com Client could not open this link.");
+        redraw();
+        return;
+    }
+    if (!state_.hero_busy()) {
+        if (!parsed->version.empty()) {
+            state_.settings.selected_version = parsed->version;
+        } else if (state_.settings.deep_link_version == 1) {
+            state_.settings.selected_version = RECOMMENDED_VERSION;
+        }
+    }
+    start_launch(parsed->server.empty() ? std::nullopt : std::optional(parsed->server));
+    if (state_.hero_state == HeroState::Launching && state_.settings.deep_link_behavior > 0) {
+        link_launch_action_ = static_cast<uint8_t>(state_.settings.deep_link_behavior - 1);
+    }
+    redraw();
 }
 
 void App::tray_command(UINT cmd) {
@@ -227,7 +301,26 @@ void App::start_login() {
     state_.ms_loading = true;
     state_.ms_error.clear();
     state_.ms_code.clear();
-    auth::spawn_device_code_login(events_);
+    auth::spawn_device_code_login(login_, events_);
+}
+
+void App::cancel_login() {
+    ++*login_;
+    state_.ms_loading = false;
+}
+
+void App::close_modal() {
+    if (state_.ms_modal_open) {
+        cancel_login();
+    }
+    state_.ms_modal_open = false;
+    state_.accounts_open = false;
+}
+
+void App::apply_settings() {
+    integration::sync_startup(state_.settings);
+    discord_.set_mode(state_.settings.discord_rpc);
+    show_version_presence();
 }
 
 void App::start_launch(std::optional<std::string> server_addr) {
@@ -247,6 +340,7 @@ void App::start_launch(std::optional<std::string> server_addr) {
     const std::string& version = state_.settings.selected_version;
     state_.active_tab = Tab::Home;
     state_.hero_state = HeroState::Launching;
+    link_launch_action_.reset();
     state_.status_text = "Preparing " + version + "...";
     minecraft::spawn_launch({version, state_.settings, *account, std::move(server_addr)}, events_);
 }
@@ -257,7 +351,12 @@ void App::add_server_from_input() {
         state_.push_toast("Enter a server address", "Example: play.example.net");
         return;
     }
-    state_.servers.push_back({addr.substr(0, addr.find(':')), addr, std::nullopt});
+    bool known = std::any_of(state_.servers.begin(), state_.servers.end(), [&](const ServerEntry& s) { return text::iequals(s.address, addr); });
+    if (known) {
+        state_.push_toast("Already saved", addr);
+        return;
+    }
+    state_.servers.push_back({addr.substr(0, addr.find(':')), addr, std::nullopt, PingState::Checking});
     save_servers(state_.servers);
     state_.server_input.clear();
     ping_servers();
@@ -265,6 +364,9 @@ void App::add_server_from_input() {
 }
 
 void App::ping_servers() {
+    for (ServerEntry& server : state_.servers) {
+        server.ping = PingState::Checking;
+    }
     servers::spawn_ping_all(state_.servers, state_.settings.selected_version, events_);
 }
 
@@ -335,6 +437,9 @@ void App::mouse_wheel(float notches) {
     if (state_.active_tab == Tab::Settings) {
         state_.scroll_settings = std::clamp(state_.scroll_settings - notches * 36.0f, 0.0f, state_.max_scroll_settings());
         redraw();
+    } else if (state_.active_tab == Tab::Servers) {
+        state_.scroll_servers = std::clamp(state_.scroll_servers - notches * 42.0f, 0.0f, state_.max_scroll_servers());
+        redraw();
     }
 }
 
@@ -383,8 +488,7 @@ bool App::key_down(WPARAM key) {
         return true;
     }
     if (key == VK_ESCAPE) {
-        state_.accounts_open = false;
-        state_.ms_modal_open = false;
+        close_modal();
         state_.presets_open = false;
         state_.focused_field = TextField::None;
         redraw();

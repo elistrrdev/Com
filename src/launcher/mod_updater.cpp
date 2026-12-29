@@ -70,7 +70,7 @@ json::Value tags_json(const Tags& tags) {
 
 void save_state(const ModState& state) {
     files::create_dirs(paths::config_dir());
-    files::write(state_path(), json::dump_pretty(json::Value::object({
+    files::write_atomic(state_path(), json::dump_pretty(json::Value::object({
         {"installed_tags", tags_json(state.installed_tags)},
         {"optimizer_tags", tags_json(state.optimizer_tags)},
     })));
@@ -102,15 +102,7 @@ bool install_jar(const std::string& target, const Bytes& bytes) {
     if (auto parent = files::parent(target)) {
         files::create_dirs(*parent);
     }
-    std::string tmp = target + ".tmp";
-    if (files::write(tmp, bytes)) {
-        return false;
-    }
-    if (files::rename(tmp, target)) {
-        return true;
-    }
-    files::remove(tmp);
-    return false;
+    return files::write_atomic(target, bytes);
 }
 
 }
@@ -136,7 +128,7 @@ std::optional<std::string> ensure_jar(Component c, const std::string& version_id
     if (latest && !up_to_date) {
         status("Updating " + label + " (" + latest->tag + ")...");
         auto bytes = http::get_bytes(latest->url);
-        if (bytes && is_valid_jar(*bytes) && install_jar(target, *bytes)) {
+        if (bytes && is_valid_jar(*bytes) && latest->verifies(*bytes) && install_jar(target, *bytes)) {
             tags[version_id] = latest->tag;
             save_state(state);
             return target;

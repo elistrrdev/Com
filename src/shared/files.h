@@ -23,6 +23,7 @@ DWORD write(std::string_view path, const void* data, size_t len);
 DWORD write(std::string_view path, const Bytes& data);
 DWORD write(std::string_view path, std::string_view data);
 bool write_atomic(std::string_view path, std::string_view data);
+bool write_atomic(std::string_view path, const Bytes& data);
 bool copy(std::string_view from, std::string_view to);
 bool rename(std::string_view from, std::string_view to);
 bool remove(std::string_view path);

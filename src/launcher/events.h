@@ -16,12 +16,14 @@ struct Toast {
 };
 
 struct MsDeviceCode {
+    uint32_t login = 0;
     std::string user_code;
     std::string verification_uri;
     uint32_t expires_in = 0;
 };
 
 struct MsSignedIn {
+    uint32_t login = 0;
     Account account;
 };
 
@@ -30,6 +32,7 @@ struct MsTokenRefreshed {
 };
 
 struct MsAuthError {
+    uint32_t login = 0;
     std::string message;
 };
 
@@ -39,13 +42,15 @@ struct AvatarReady {
 };
 
 struct ServerPing {
-    size_t index = 0;
+    std::string address;
+    bool reachable = false;
     std::optional<uint32_t> online;
 };
 
 struct GameState {
     HeroState state = HeroState::Idle;
     std::string message;
+    std::string crash_report;
 };
 
 struct UpdateStarting {};
