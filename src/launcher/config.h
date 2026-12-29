@@ -18,6 +18,7 @@ struct Settings {
     uint8_t on_game_launch = 1;
     uint8_t on_game_close = 1;
     uint8_t discord_rpc = 0;
+    bool animations = true;
     uint8_t on_system_startup = 2;
     uint8_t deep_link_behavior = 0;
     uint8_t deep_link_version = 0;

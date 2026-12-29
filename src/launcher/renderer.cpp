@@ -5,103 +5,33 @@
 #include "shared/resource_ids.h"
 #include "shared/system.h"
 
+using Microsoft::WRL::ComPtr;
+
 namespace {
 
 constexpr uint32_t AVATAR_SIZE = 8;
 constexpr size_t AVATAR_BYTES = AVATAR_SIZE * AVATAR_SIZE * 4;
+constexpr float BLUR_MARGIN = 40.0f;
+constexpr float BLUR_SIGMA = 22.0f;
+constexpr float BLUR_SHADE = 0.8f;
 
-ComPtr<IDWriteFontCollection> load_barlow(IDWriteFactory* dwrite) {
-    ComPtr<IDWriteFactory5> f5;
-    ComPtr<IDWriteInMemoryFontFileLoader> loader;
-    ComPtr<IDWriteFontSetBuilder1> builder;
-    if (FAILED(dwrite->QueryInterface(IID_PPV_ARGS(&f5))) || FAILED(f5->CreateInMemoryFontFileLoader(&loader)) || FAILED(f5->RegisterFontFileLoader(loader.Get())) || FAILED(f5->CreateFontSetBuilder(&builder))) {
-        return nullptr;
-    }
-    for (int id : {IDR_BARLOW_REGULAR, IDR_BARLOW_MEDIUM, IDR_BARLOW_SEMIBOLD, IDR_BARLOW_BOLD, IDR_BARLOW_EXTRABOLD}) {
-        auto data = load_resource(id);
-        ComPtr<IDWriteFontFile> file;
-        if (SUCCEEDED(loader->CreateInMemoryFontFileReference(dwrite, data.data(), static_cast<UINT32>(data.size()), nullptr, &file))) {
-            builder->AddFontFile(file.Get());
-        }
-    }
-    ComPtr<IDWriteFontSet> set;
-    ComPtr<IDWriteFontCollection1> collection;
-    if (FAILED(builder->CreateFontSet(&set)) || FAILED(f5->CreateFontCollectionFromFontSet(set.Get(), &collection))) {
-        return nullptr;
-    }
-    return collection;
+uint32_t to_px(float v) {
+    return static_cast<uint32_t>(std::max(std::round(v), 1.0f));
 }
 
-struct FormatSpec {
-    ComPtr<IDWriteTextFormat> TextFormats::*slot;
-    float size;
-    int weight;
-    DWRITE_TEXT_ALIGNMENT halign;
-    DWRITE_PARAGRAPH_ALIGNMENT valign;
-    bool nowrap;
-};
-
-constexpr auto LEFT = DWRITE_TEXT_ALIGNMENT_LEADING;
-constexpr auto MIDDLE = DWRITE_TEXT_ALIGNMENT_CENTER;
-constexpr auto RIGHT = DWRITE_TEXT_ALIGNMENT_TRAILING;
-constexpr auto TOP = DWRITE_PARAGRAPH_ALIGNMENT_NEAR;
-constexpr auto VCENTER = DWRITE_PARAGRAPH_ALIGNMENT_CENTER;
-
-const FormatSpec FORMAT_SPECS[] = {
-    {&TextFormats::nav, 13.0f, DWRITE_FONT_WEIGHT_BOLD, MIDDLE, VCENTER, true},
-    {&TextFormats::btn, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, MIDDLE, VCENTER, true},
-    {&TextFormats::btn_left, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, LEFT, VCENTER, true},
-    {&TextFormats::hero, 22.0f, 800, MIDDLE, VCENTER, true},
-    {&TextFormats::title, 27.0f, DWRITE_FONT_WEIGHT_BOLD, LEFT, VCENTER, true},
-    {&TextFormats::section, 14.5f, DWRITE_FONT_WEIGHT_BOLD, LEFT, VCENTER, true},
-    {&TextFormats::body, 13.0f, DWRITE_FONT_WEIGHT_NORMAL, LEFT, TOP, false},
-    {&TextFormats::body_bold, 14.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, LEFT, VCENTER, true},
-    {&TextFormats::body_center, 13.0f, DWRITE_FONT_WEIGHT_NORMAL, MIDDLE, VCENTER, false},
-    {&TextFormats::small_left, 12.0f, DWRITE_FONT_WEIGHT_MEDIUM, LEFT, VCENTER, true},
-    {&TextFormats::small_right, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, RIGHT, VCENTER, true},
-    {&TextFormats::small_center, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, MIDDLE, VCENTER, true},
-    {&TextFormats::tooltip, 12.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, MIDDLE, VCENTER, true},
-    {&TextFormats::code, 21.0f, 800, MIDDLE, VCENTER, true},
-};
-
-uint32_t scaled_px(float dip, float scale, float min) {
-    return static_cast<uint32_t>(std::max(std::round(dip * scale), min));
-}
-
-uint32_t height_for(const RgbaImage& src, uint32_t width) {
-    float ratio = static_cast<float>(src.height) / static_cast<float>(std::max(src.width, 1u));
-    return static_cast<uint32_t>(std::max(std::round(static_cast<float>(width) * ratio), 32.0f));
+double now_ms() {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
 }
 
 HRESULT Renderer::init() {
     HRESULT hr = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d_.GetAddressOf());
-    if (FAILED(hr)) {
+    if (FAILED(hr) || FAILED(hr = fonts_.init()) || FAILED(hr = icons_.init(d2d_.Get()))) {
         return hr;
-    }
-    hr = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(dwrite_.GetAddressOf()));
-    if (FAILED(hr)) {
-        return hr;
-    }
-    auto collection = load_barlow(dwrite_.Get());
-    const wchar_t* family = collection ? L"Barlow" : L"Segoe UI";
-    for (const FormatSpec& spec : FORMAT_SPECS) {
-        auto& format = formats_.*spec.slot;
-        hr = dwrite_->CreateTextFormat(family, collection.Get(), static_cast<DWRITE_FONT_WEIGHT>(spec.weight), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, spec.size, L"en-us", &format);
-        if (FAILED(hr)) {
-            return hr;
-        }
-        format->SetTextAlignment(spec.halign);
-        format->SetParagraphAlignment(spec.valign);
-        if (spec.nowrap) {
-            format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-        }
     }
     logo_src_ = decode_png(load_resource(IDR_LOGO));
-    logo_grey_src_ = decode_png(load_resource(IDR_LOGO_GREY));
     wall_src_ = decode_png(load_resource(IDR_WALLPAPER));
-    banner_src_ = decode_png(load_resource(IDR_RELEASE_BANNER));
     return S_OK;
 }
 
@@ -120,6 +50,12 @@ ComPtr<ID2D1Bitmap> Renderer::make_bitmap(const uint8_t* bgra, uint32_t w, uint3
     return bitmap;
 }
 
+ComPtr<ID2D1Bitmap> Renderer::make_scaled(const RgbaImage& src, float w, float h) const {
+    uint32_t px_w = std::min(to_px(w), src.width);
+    uint32_t px_h = std::min(to_px(h), src.height);
+    return make_bitmap(downsample_to_bgra_premul(src, px_w, px_h).data(), px_w, px_h, 96.0f);
+}
+
 void Renderer::set_avatar(const std::string& uuid, const Bytes& bgra) {
     if (!target_ || bgra.size() != AVATAR_BYTES) {
         return;
@@ -135,24 +71,23 @@ void Renderer::rebuild_bitmaps(uint32_t dpi) {
     }
     bitmaps_.server_icons.clear();
     float scale = static_cast<float>(dpi) / 96.0f;
-    auto build = [&](const std::optional<RgbaImage>& src, uint32_t w, uint32_t h, ComPtr<ID2D1Bitmap>& out) {
-        out = make_bitmap(downsample_to_bgra_premul(*src, w, h).data(), w, h, static_cast<float>(dpi));
-    };
     if (logo_src_) {
-        uint32_t px = scaled_px(NAV_LOGO_DIP, scale, 16.0f);
-        build(logo_src_, px, px, bitmaps_.logo);
-    }
-    if (logo_grey_src_) {
-        uint32_t px = scaled_px(FOOTER_LOGO_DIP, scale, 12.0f);
-        build(logo_grey_src_, px, px, bitmaps_.logo_grey);
+        auto build = [&](float logo_w) {
+            uint32_t px = to_px(logo_w / LOGO_W * LOGO_IMAGE * scale);
+            return make_bitmap(downsample_to_bgra_premul(*logo_src_, px, px).data(), px, px, static_cast<float>(dpi));
+        };
+        bitmaps_.logo_home = build(LOGO_HOME_W);
+        bitmaps_.logo_about = build(LOGO_ABOUT_W);
     }
     if (wall_src_) {
-        uint32_t w = scaled_px(static_cast<float>(BASE_WIDTH), scale, 64.0f);
-        build(wall_src_, w, height_for(*wall_src_, w), bitmaps_.wall);
-    }
-    if (banner_src_) {
-        uint32_t w = scaled_px(static_cast<float>(BASE_WIDTH) - 40.0f, scale, 64.0f);
-        build(banner_src_, w, height_for(*banner_src_, w), bitmaps_.banner);
+        float w = static_cast<float>(BASE_WIDTH) * scale;
+        float h = static_cast<float>(BASE_HEIGHT) * scale;
+        Cover cover = cover_fit(static_cast<float>(wall_src_->width), static_cast<float>(wall_src_->height), w, h);
+        bitmaps_.wall = make_scaled(*wall_src_, cover.w, cover.h);
+        uint32_t px_w = to_px(w);
+        uint32_t px_h = to_px(h);
+        Bytes blurred = blurred_cover(*wall_src_, px_w, px_h, BLUR_MARGIN * scale, BLUR_SIGMA * scale, colors::BASE, BLUR_SHADE);
+        bitmaps_.wall_blurred = make_bitmap(blurred.data(), px_w, px_h, static_cast<float>(dpi));
     }
     bitmap_dpi_ = dpi;
 }
@@ -161,12 +96,13 @@ void Renderer::load_server_icon(const std::string& icon, uint32_t dpi) {
     if (icon.empty() || bitmaps_.server_icons.contains(icon)) {
         return;
     }
-    ComPtr<ID2D1Bitmap>& bitmap = bitmaps_.server_icons[icon];
-    uint32_t px = scaled_px(SERVER_ICON_DIP, static_cast<float>(dpi) / 96.0f, 16.0f);
+    ServerIcon& bitmaps = bitmaps_.server_icons[icon];
     auto png = servers_dat::decode_icon(icon);
-    auto bgra = png ? decode_png_bgra_sized(*png, px, px) : std::nullopt;
-    if (bgra) {
-        bitmap = make_bitmap(bgra->data(), px, px, static_cast<float>(dpi));
+    auto image = png ? decode_png(*png) : std::nullopt;
+    if (image) {
+        float scale = static_cast<float>(dpi) / 96.0f;
+        bitmaps.row = make_scaled(*image, SERVER_ICON * scale, SERVER_ICON * scale);
+        bitmaps.quick = make_scaled(*image, QUICK_ICON * scale, QUICK_ICON * scale);
     }
 }
 
@@ -205,11 +141,11 @@ void Renderer::draw(HWND hwnd, uint32_t dpi, const UiState& state) {
         return;
     }
     float scale = static_cast<float>(dpi) / 96.0f;
-    paint(dpi, static_cast<float>(rc.right - rc.left) / scale, static_cast<float>(rc.bottom - rc.top) / scale, state);
+    paint(dpi, static_cast<float>(rc.right - rc.left) / scale, static_cast<float>(rc.bottom - rc.top) / scale, state, now_ms());
 }
 
-void Renderer::paint(uint32_t dpi, float w, float h, const UiState& state) {
-    if (bitmap_dpi_ != dpi || !bitmaps_.logo) {
+void Renderer::paint(uint32_t dpi, float w, float h, const UiState& state, double now) {
+    if (bitmap_dpi_ != dpi) {
         rebuild_bitmaps(dpi);
     }
     for (const auto& [uuid, bgra] : state.avatars) {
@@ -220,21 +156,18 @@ void Renderer::paint(uint32_t dpi, float w, float h, const UiState& state) {
     for (const ServerEntry& server : state.servers) {
         load_server_icon(server.icon, dpi);
     }
-    if (!brush_ && FAILED(target_->CreateSolidColorBrush(to_color(0xffffff, 1.0f), &brush_))) {
+    if (!brush_ && FAILED(target_->CreateSolidColorBrush(to_color(colors::WHITE, 1.0f), &brush_))) {
         discard();
         return;
     }
+    motion_.frame(state, now);
     target_->BeginDraw();
-    Painter(target_.Get(), d2d_.Get(), dwrite_.Get(), brush_.Get(), formats_, bitmaps_, state, w, h).draw();
+    Painter(target_.Get(), brush_.Get(), fonts_, icons_, bitmaps_, state, &motion_, w, h, static_cast<float>(dpi) / 96.0f).draw();
     if (FAILED(target_->EndDraw())) {
         discard();
     }
 }
 
 Hit Renderer::hit_test(const UiState& state, float x, float y, float w, float h) const {
-    float copy_x = 0.0f;
-    if (state.ms_modal_open && !state.ms_code.empty()) {
-        copy_x = ms_code_group(dwrite_.Get(), formats_.code.Get(), std::round((w - 360.0f) * 0.5f), state.ms_code).copy_x;
-    }
-    return HitTester(state, copy_x, x, y, w, h).run();
+    return HitTester(state, fonts_, x, y, w, h).run();
 }

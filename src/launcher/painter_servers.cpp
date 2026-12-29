@@ -1,21 +1,5 @@
 #include "launcher/painter.h"
 
-namespace {
-
-constexpr uint32_t ONLINE_GREEN = 0x3ad17a;
-constexpr uint32_t OFFLINE_RED = 0xe06c75;
-
-uint32_t ping_color(PingState state) {
-    switch (state) {
-    case PingState::Online:
-        return ONLINE_GREEN;
-    case PingState::Offline:
-        return OFFLINE_RED;
-    default:
-        return colors::TEXT_DIM;
-    }
-}
-
 std::string ping_label(const ServerEntry& server) {
     switch (server.ping) {
     case PingState::Online:
@@ -27,7 +11,7 @@ std::string ping_label(const ServerEntry& server) {
     }
 }
 
-std::string without_color_codes(const std::string& name) {
+std::string plain_name(const std::string& name) {
     std::wstring out;
     std::wstring in = wide(name);
     for (size_t i = 0; i < in.size(); ++i) {
@@ -40,19 +24,26 @@ std::string without_color_codes(const std::string& name) {
     return narrow(out);
 }
 
-}
-
 void Painter::draw_servers() {
-    put_text("Servers", fmt_.title, rect(20.0f, 82.0f, 200.0f, 38.0f), colors::TEXT_PRIMARY);
-    button(w_ - 158.0f, 86.0f, 96.0f, 34.0f, "Add server", false, hovered(Hit::SrvAdd));
-    button(w_ - 54.0f, 86.0f, 34.0f, 34.0f, "", false, hovered(Hit::SrvRefresh));
-    icons::draw_refresh(canvas_, brush(colors::TEXT_PRIMARY), w_ - 37.0f, 103.0f, 6.5f);
+    D2D1_RECT_F add = at_.server_add();
+    fill(add, BUTTON_RADIUS, hovered(Hit::SrvAdd) ? colors::PRIMARY_HOVER : colors::PRIMARY);
+    icon(Icon::Plus, add.left + 23.5f, mid_y(add), 15.0f, colors::INK, 1.0f, ICON_LINE_BOLD);
+    text("Add server", Font::Strong, {add.left + 40.0f, add.top, add.right, add.bottom}, colors::INK);
+
+    D2D1_RECT_F refresh = at_.server_refresh();
+    glass(refresh, RADIUS, hovered(Hit::SrvRefresh));
+    icon(Icon::Refresh, mid_x(refresh), mid_y(refresh), 17.0f, hovered(Hit::SrvRefresh) ? colors::WHITE : colors::SOFT);
+
+    D2D1_RECT_F version = at_.server_version();
+    glass(version, BUTTON_RADIUS, hovered(Hit::SrvVersion) || state_.menu == Menu::ServersVersion);
+    text("Play with " + state_.settings.selected_version, Font::Text, {version.left + 16.0f, version.top, version.right - 28.0f, version.bottom}, colors::TEXT);
+    arrow_down(version.right - 22.0f, mid_y(version), 12.0f, colors::TEXT);
 
     if (state_.servers.empty() && !state_.server_editor) {
-        put_text("No servers yet", fmt_.body_center, rect(20.0f, 260.0f, w_ - 40.0f, 40.0f), colors::TEXT_MUTED);
+        text("No servers yet", Font::Text, {0.0f, SERVERS_TOP, at_.w(), at_.h() - EDGE}, colors::SOFT, ALIGN_CENTER);
         return;
     }
-    rt_->PushAxisAlignedClip(rect(0.0f, SERVERS_TOP, w_, std::max(footer_y_ - SERVERS_TOP, 1.0f)), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    clip(at_.server_view());
     if (state_.server_editor) {
         draw_server_editor(*state_.server_editor);
     }
@@ -61,50 +52,58 @@ void Painter::draw_servers() {
             draw_server_row(i, state_.servers[i]);
         }
     }
-    rt_->PopAxisAlignedClip();
-    draw_scrollbar(state_.scroll_servers, state_.max_scroll_servers());
+    unclip();
+    scrollbar(at_.server_view(), at_.w() - 16.0f, state_.scroll_servers, state_.max_scroll_servers());
 }
 
-void Painter::draw_server_row(size_t i, const ServerEntry& srv) {
-    D2D1_RECT_F row = server_row_rect(state_.server_row(i), w_, state_.scroll_servers);
-    bool hov = hovered({Hit::SrvPlay, i}) || hovered({Hit::SrvEdit, i}) || hovered({Hit::SrvDelete, i});
-    fill_rr(rrect(row.left, row.top, row.right - row.left, SERVER_ROW_H, 8.0f), hov ? colors::BG_ELEVATED : colors::BG_SURFACE);
+void Painter::draw_server_icon(const std::string& id, const D2D1_RECT_F& r, bool quick) {
+    auto found = bitmaps_.server_icons.find(id);
+    if (found != bitmaps_.server_icons.end() && found->second.row && found->second.quick) {
+        bitmap(quick ? found->second.quick.Get() : found->second.row.Get(), r, BUTTON_RADIUS, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+        return;
+    }
+    fill(r, BUTTON_RADIUS, colors::FIELD);
+    icon(Icon::Game, mid_x(r), mid_y(r), 22.0f, colors::SOFT);
+}
 
-    D2D1_RECT_F icon = rect(row.left + 10.0f, row.top + 10.0f, SERVER_ICON_DIP, SERVER_ICON_DIP);
-    auto bitmap = bitmaps_.server_icons.find(srv.icon);
-    if (bitmap != bitmaps_.server_icons.end() && bitmap->second) {
-        rt_->DrawBitmap(bitmap->second.Get(), icon);
+void Painter::draw_server_row(size_t i, const ServerEntry& server) {
+    ServerRowLayout row = at_.server_row(i);
+    if (row.box.bottom < SERVERS_TOP || row.box.top > at_.h()) {
+        return;
+    }
+    bool hover = width_of(row.play) > 0.0f;
+    glass(row.box, RADIUS, hover);
+    draw_server_icon(server.icon, row.icon, false);
+    text(plain_name(server.name), Font::Name, {row.text.left, row.box.top + 13.5f, row.text.right, row.box.top + 33.5f}, colors::TEXT);
+    text(server.address, Font::Address, {row.text.left, row.box.top + 33.5f, row.text.right, row.box.top + 50.5f}, colors::SOFT);
+
+    D2D1_RECT_F status = row.status;
+    if (server.ping == PingState::Online) {
+        rt_->FillEllipse({pt(status.right - 4.0f, mid_y(status)), 4.0f, 4.0f}, brush(colors::GREEN));
+        status.right -= 17.0f;
+        text(ping_label(server), Font::Light, status, colors::TEXT, ALIGN_RIGHT);
     } else {
-        rt_->FillRectangle(icon, brush(colors::BG_HOVER));
-        icons::draw_cube(canvas_, brush(colors::TEXT_DIM), icon.left + 22.0f, icon.top + 22.0f, 10.0f);
+        text(ping_label(server), Font::Text, status, server.ping == PingState::Offline ? colors::RED_TEXT : colors::DIM, ALIGN_RIGHT);
     }
-    if (hovered({Hit::SrvPlay, i})) {
-        rt_->FillRectangle(icon, brush(0x000000, 0.55f));
-        icons::draw_play(canvas_, brush(colors::TEXT_PRIMARY), icon.left + 22.0f, icon.top + 22.0f, 10.0f);
+    if (hover) {
+        fill(row.play, BUTTON_RADIUS, hovered({Hit::SrvPlay, i}) ? colors::PRIMARY_HOVER : colors::PRIMARY);
+        icon(Icon::Play, row.play.left + 22.0f, mid_y(row.play), 12.0f, colors::INK);
+        text("Play", Font::Strong, {row.play.left + 37.0f, row.play.top, row.play.right, row.play.bottom}, colors::INK);
     }
-
-    float text_x = icon.right + 14.0f;
-    float text_w = row.right - 250.0f - text_x;
-    rt_->PushAxisAlignedClip(rect(text_x, row.top, text_w, SERVER_ROW_H), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    put_text(without_color_codes(srv.name), fmt_.body_bold, rect(text_x, row.top + 11.0f, text_w, 22.0f), colors::TEXT_PRIMARY);
-    put_text(srv.address, fmt_.small_left, rect(text_x, row.top + 32.0f, text_w, 18.0f), colors::TEXT_MUTED);
-    rt_->PopAxisAlignedClip();
-
-    float mid = row.top + SERVER_ROW_H * 0.5f;
-    put_text(ping_label(srv), fmt_.small_right, rect(row.right - 236.0f, row.top, 120.0f, SERVER_ROW_H), srv.ping == PingState::Offline ? OFFLINE_RED : colors::TEXT_PRIMARY);
-    rt_->FillEllipse(D2D1_ELLIPSE{pt(row.right - 102.0f, mid), 4.0f, 4.0f}, brush(ping_color(srv.ping)));
-    bool armed = state_.remove_server_confirm && state_.remove_server_confirm->index == i;
-    icons::draw_edit(canvas_, brush(hovered({Hit::SrvEdit, i}) ? colors::TEXT_PRIMARY : colors::TEXT_DIM), row.right - 62.0f, mid, 6.0f);
-    icons::draw_close(canvas_, brush(armed ? OFFLINE_RED : hovered({Hit::SrvDelete, i}) ? colors::TEXT_PRIMARY : colors::TEXT_DIM), row.right - 26.0f, mid, 5.0f);
+    icon_button(Icon::Edit, row.edit, 17.0f, hovered({Hit::SrvEdit, i}));
+    if (state_.removing_server(i)) {
+        button(row.remove, "Remove?", BUTTON_RED, hovered({Hit::SrvDelete, i}));
+    } else {
+        icon_button(Icon::Close, row.remove, 17.0f, hovered({Hit::SrvDelete, i}));
+    }
 }
 
 void Painter::draw_server_editor(const ServerEditor& editor) {
-    D2D1_RECT_F row = server_row_rect(editor.index.value_or(0), w_, state_.scroll_servers);
-    fill_rr(rrect(row.left, row.top, row.right - row.left, SERVER_ROW_H, 8.0f), colors::BG_ELEVATED);
-    ServerEditorLayout at = server_editor_layout(row);
-    float field_w = at.name.right - at.name.left;
-    input_box(at.name.left, at.name.top, field_w, 34.0f, editor.name, "Name", TextField::ServerName);
-    input_box(at.address.left, at.address.top, field_w, 34.0f, editor.address, "Address", TextField::ServerAddr);
-    button(at.save.left, at.save.top, 76.0f, 34.0f, "Save", true, hovered(Hit::SrvSave));
-    button(at.cancel.left, at.cancel.top, 76.0f, 34.0f, "Cancel", false, hovered(Hit::SrvCancel));
+    ServerEditorLayout at = at_.server_editor();
+    glass(at.box);
+    draw_server_icon(editor.index && *editor.index < state_.servers.size() ? state_.servers[*editor.index].icon : std::string(), at.icon, false);
+    input(at.name, editor.name, "Name", TextField::ServerName);
+    input(at.address, editor.address, "Address", TextField::ServerAddr);
+    button(at.save, "Save", BUTTON_PRIMARY, hovered(Hit::SrvSave));
+    button(at.cancel, "Cancel", BUTTON_NORMAL, hovered(Hit::SrvCancel));
 }

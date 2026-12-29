@@ -1,9 +1,11 @@
 #include "launcher/discord.h"
 
-#include "launcher/json.h"
 #include "shared/version.h"
 
 namespace {
+
+constexpr uint8_t MODE_ON = 0;
+constexpr uint8_t MODE_HIDDEN = 1;
 
 uint64_t unix_seconds() {
     FILETIME ft;
@@ -23,11 +25,10 @@ DiscordRpc::~DiscordRpc() {
 
 void DiscordRpc::set_mode(uint8_t mode) {
     mode_ = mode;
-    if (mode != 0) {
+    last_state_.clear();
+    if (mode != MODE_ON && mode != MODE_HIDDEN) {
         clear();
         disconnect();
-    } else {
-        last_state_.clear();
     }
 }
 
@@ -71,32 +72,40 @@ bool DiscordRpc::send_frame(uint32_t opcode, const std::string& payload) {
     return true;
 }
 
+bool DiscordRpc::set_activity(json::Value activity) {
+    uint32_t pid = GetCurrentProcessId();
+    json::Value args = json::Value::object({{"pid", pid}});
+    if (activity.is_object()) {
+        args.set("activity", std::move(activity));
+    }
+    return send_frame(1, json::dump(json::Value::object({
+        {"cmd", "SET_ACTIVITY"},
+        {"args", std::move(args)},
+        {"nonce", std::to_string(pid)},
+    })));
+}
+
 void DiscordRpc::update(const std::string& details, const std::string& state) {
-    if (mode_ != 0) {
+    if (mode_ != MODE_ON && mode_ != MODE_HIDDEN) {
         return;
     }
-    std::string sig = details + "|" + state;
+    bool hidden = mode_ == MODE_HIDDEN;
+    std::string sig = hidden ? "Com Client" : details + "|" + state;
     if (sig == last_state_ || !connect()) {
         return;
     }
-    uint32_t pid = GetCurrentProcessId();
-    json::Value payload = json::Value::object({
-        {"cmd", "SET_ACTIVITY"},
-        {"args", json::Value::object({
-            {"pid", pid},
-            {"activity", json::Value::object({
-                {"details", details},
-                {"state", state},
-                {"timestamps", json::Value::object({{"start", start_ts_}})},
-                {"assets", json::Value::object({
-                    {"large_image", "https://raw.githubusercontent.com/elistrrdev/Com/main/assets/logo-bg.png"},
-                    {"large_text", std::string("Com ") + version::APP_VERSION},
-                })},
-            })},
+    json::Value activity = json::Value::object({
+        {"details", hidden ? sig : details},
+        {"assets", json::Value::object({
+            {"large_image", "https://raw.githubusercontent.com/elistrrdev/Com/main/assets/logo-bg.png"},
+            {"large_text", hidden ? sig : std::string("Com ") + version::APP_VERSION},
         })},
-        {"nonce", std::to_string(pid)},
     });
-    if (send_frame(1, json::dump(payload))) {
+    if (!hidden) {
+        activity.set("state", state);
+        activity.set("timestamps", json::Value::object({{"start", start_ts_}}));
+    }
+    if (set_activity(std::move(activity))) {
         last_state_ = sig;
     } else {
         disconnect();
@@ -105,12 +114,7 @@ void DiscordRpc::update(const std::string& details, const std::string& state) {
 
 void DiscordRpc::clear() {
     if (pipe_ != INVALID_HANDLE_VALUE) {
-        uint32_t pid = GetCurrentProcessId();
-        send_frame(1, json::dump(json::Value::object({
-            {"cmd", "SET_ACTIVITY"},
-            {"args", json::Value::object({{"pid", pid}})},
-            {"nonce", "clear-" + std::to_string(pid)},
-        })));
+        set_activity({});
     }
     last_state_.clear();
 }

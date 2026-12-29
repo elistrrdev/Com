@@ -113,7 +113,7 @@ std::optional<std::string> ensure_jar(Component c, const std::string& version_id
     }
     std::string label = std::string(info(c).name) + " " + version_id;
     if (auto local = find_local_dev_jar(c, version_id)) {
-        status("Using local " + label + " build...");
+        status("Using local " + label, 1.0f);
         return local;
     }
     std::string target = files::join(files::join(paths::core_dir(), version_id), jar_name(c, version_id));
@@ -122,12 +122,13 @@ std::optional<std::string> ensure_jar(Component c, const std::string& version_id
     Tags& tags = state.tags(c);
     auto current = tags.find(version_id);
 
-    status("Checking " + label + " updates...");
+    status("Checking " + label, 0.0f);
     auto latest = find_latest_release_asset(info(c).releases_url, jar_name(c, version_id));
     bool up_to_date = cached && latest && current != tags.end() && !version::is_newer_tag(current->second, latest->tag);
     if (latest && !up_to_date) {
-        status("Updating " + label + " (" + latest->tag + ")...");
-        auto bytes = http::get_bytes(latest->url);
+        std::string text = (cached ? "Updating " : "Downloading ") + label;
+        status(text, 0.1f);
+        auto bytes = http::get_bytes(latest->url, [&](uint64_t done, uint64_t total) { status(text, 0.1f + 0.9f * http::part(done, total)); });
         if (bytes && is_valid_jar(*bytes) && latest->verifies(*bytes) && install_jar(target, *bytes)) {
             tags[version_id] = latest->tag;
             save_state(state);

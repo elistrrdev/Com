@@ -48,6 +48,7 @@ private:
     void click_settings(Hit hit, const MousePoint& at);
     void click_reset(Hit hit);
     void click_about(Hit hit);
+    void click_folder(Hit hit);
 
     bool handle_event(AppEvent& ev);
     bool on_game_state(const events::GameState& ev);
@@ -55,6 +56,11 @@ private:
 
     void set_tab(Tab tab);
     void set_settings_sub(SettingsSub sub);
+    void toggle_menu(Menu before, Menu menu);
+    void set_version(const std::string& version);
+    void leave_field();
+    void update_hover();
+    void check_servers_file();
     void start_login();
     void cancel_login();
     void close_modal();
@@ -64,11 +70,12 @@ private:
     void save_server_editor();
     void remove_server(size_t index);
     bool server_field_focused() const;
-    void pick_dir(std::string& dir, const char* note);
     bool confirm_reset(Hit::Kind action);
     void apply_settings();
-    void show_failure(const events::GameState& ev) const;
+    void reset_done(const char* title);
+    void show_failure(const events::GameState& ev);
     void show_version_presence();
+    void copy_pc_data();
     void update_ram(const MousePoint& at);
     std::string* focused_text();
     bool numeric_field_focused() const;
@@ -83,6 +90,7 @@ private:
     EventChannel events_;
     std::shared_ptr<std::atomic<uint32_t>> login_ = std::make_shared<std::atomic<uint32_t>>(0);
     std::optional<uint8_t> link_launch_action_;
+    MousePoint mouse_;
     uint64_t servers_time_ = 0;
     bool tracking_mouse_ = false;
 };

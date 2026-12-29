@@ -222,3 +222,79 @@ std::optional<Bytes> decode_png_bgra_sized(std::span<const uint8_t> bytes, uint3
     }
     return downsample_to_bgra_premul(*img, dst_w, dst_h);
 }
+
+Cover cover_fit(float src_w, float src_h, float box_w, float box_h) {
+    float scale = std::max(box_w / std::max(src_w, 1.0f), box_h / std::max(src_h, 1.0f));
+    float w = src_w * scale;
+    float h = src_h * scale;
+    return {(box_w - w) * 0.5f, (box_h - h) * 0.5f, w, h};
+}
+
+Bytes blurred_cover(const RgbaImage& src, uint32_t w, uint32_t h, float margin, float sigma, uint32_t tint, float tint_alpha) {
+    constexpr float CELL_SIGMA = 4.0f;
+    constexpr int REACH = 12;
+    constexpr uint8_t DITHER[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+
+    float box_w = static_cast<float>(w) + margin * 2.0f;
+    float box_h = static_cast<float>(h) + margin * 2.0f;
+    Cover cover = cover_fit(static_cast<float>(src.width), static_cast<float>(src.height), box_w, box_h);
+    float cell = std::max(sigma / CELL_SIGMA, 1.0f);
+    int gw = std::max(static_cast<int>(std::round(cover.w / cell)), 2);
+    int gh = std::max(static_cast<int>(std::round(cover.h / cell)), 2);
+    Bytes scaled = downsample_to_bgra_premul(src, static_cast<uint32_t>(gw), static_cast<uint32_t>(gh));
+
+    std::array<float, REACH * 2 + 1> kernel{};
+    float sum = 0.0f;
+    for (int i = -REACH; i <= REACH; ++i) {
+        float d = static_cast<float>(i) * cell / sigma;
+        kernel[static_cast<size_t>(i + REACH)] = std::exp(-0.5f * d * d);
+        sum += kernel[static_cast<size_t>(i + REACH)];
+    }
+    std::vector<float> grid(scaled.begin(), scaled.end());
+    auto blur = [&](int step_x, int step_y) {
+        std::vector<float> out(grid.size());
+        for (int y = 0; y < gh; ++y) {
+            for (int x = 0; x < gw; ++x) {
+                float* to = &out[static_cast<size_t>(y * gw + x) * 4];
+                for (int i = -REACH; i <= REACH; ++i) {
+                    int sx = std::clamp(x + i * step_x, 0, gw - 1);
+                    int sy = std::clamp(y + i * step_y, 0, gh - 1);
+                    const float* from = &grid[static_cast<size_t>(sy * gw + sx) * 4];
+                    float weight = kernel[static_cast<size_t>(i + REACH)] / sum;
+                    to[0] += from[0] * weight;
+                    to[1] += from[1] * weight;
+                    to[2] += from[2] * weight;
+                }
+            }
+        }
+        grid = std::move(out);
+    };
+    blur(1, 0);
+    blur(0, 1);
+
+    const float tints[3] = {static_cast<float>(tint & 0xff), static_cast<float>((tint >> 8) & 0xff), static_cast<float>((tint >> 16) & 0xff)};
+    Bytes out(static_cast<size_t>(w) * h * 4);
+    for (uint32_t y = 0; y < h; ++y) {
+        float gy = std::clamp((static_cast<float>(y) + 0.5f + margin - cover.y) / cover.h * static_cast<float>(gh) - 0.5f, 0.0f, static_cast<float>(gh - 1));
+        int y0 = std::min(static_cast<int>(gy), gh - 2);
+        float fy = gy - static_cast<float>(y0);
+        for (uint32_t x = 0; x < w; ++x) {
+            float gx = std::clamp((static_cast<float>(x) + 0.5f + margin - cover.x) / cover.w * static_cast<float>(gw) - 0.5f, 0.0f, static_cast<float>(gw - 1));
+            int x0 = std::min(static_cast<int>(gx), gw - 2);
+            float fx = gx - static_cast<float>(x0);
+            const float* top = &grid[static_cast<size_t>(y0 * gw + x0) * 4];
+            const float* bottom = top + static_cast<size_t>(gw) * 4;
+            float dither = (static_cast<float>(DITHER[y & 3][x & 3]) + 0.5f) / 16.0f;
+            uint8_t* px = &out[(static_cast<size_t>(y) * w + x) * 4];
+            for (int c = 0; c < 3; ++c) {
+                float upper = top[c] + (top[c + 4] - top[c]) * fx;
+                float lower = bottom[c] + (bottom[c + 4] - bottom[c]) * fx;
+                float value = upper + (lower - upper) * fy;
+                value += (tints[c] - value) * tint_alpha;
+                px[c] = static_cast<uint8_t>(std::clamp(value + dither, 0.0f, 255.0f));
+            }
+            px[3] = 255;
+        }
+    }
+    return out;
+}

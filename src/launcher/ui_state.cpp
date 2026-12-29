@@ -1,14 +1,20 @@
 #include "launcher/ui_state.h"
 
 #include "launcher/geometry.h"
+#include "launcher/setting_rows.h"
 
-void UiState::push_toast(std::string title, std::string subtitle) {
-    toast = ToastState{std::move(title), std::move(subtitle), 5};
+namespace {
+
+constexpr uint32_t TOAST_SECONDS = 5;
+
 }
 
-void UiState::toggle_version() {
-    settings.selected_version = settings.selected_version == "1.8.9" ? "1.7.10" : "1.8.9";
-    settings.save();
+void UiState::push_toast(std::string title, std::string subtitle) {
+    toast = ToastState{std::move(title), std::move(subtitle), false, TOAST_SECONDS};
+}
+
+void UiState::push_error(std::string title, std::string subtitle) {
+    toast = ToastState{std::move(title), std::move(subtitle), true, TOAST_SECONDS};
 }
 
 uint32_t UiState::max_ram_mb() const {
@@ -17,20 +23,16 @@ uint32_t UiState::max_ram_mb() const {
 }
 
 float UiState::max_scroll_settings() const {
-    if (!settings.show_advanced) {
-        return 0.0f;
-    }
-    switch (settings_sub) {
-    case SettingsSub::Game:
-        return 64.0f;
-    case SettingsSub::Launcher:
-        return 168.0f;
-    default:
-        return 0.0f;
-    }
+    float content = static_cast<float>(setting_rows(*this).size()) * setting_row_height(settings_sub);
+    return std::max(content - SETTINGS_VIEW_H, 0.0f);
 }
 
 float UiState::max_scroll_servers() const {
-    float bottom = server_row_rect(server_row(servers.size()), 0.0f, 0.0f).top;
-    return std::max(bottom - (static_cast<float>(BASE_HEIGHT) - FOOTER_H), 0.0f);
+    float gap = SERVER_ROW_STEP - SERVER_ROW_H;
+    float content = static_cast<float>(server_row(servers.size())) * SERVER_ROW_STEP - gap;
+    return std::max(content - (static_cast<float>(BASE_HEIGHT) - SERVERS_TOP - EDGE), 0.0f);
+}
+
+size_t UiState::quick_count() const {
+    return std::min(servers.size(), QUICK_MAX);
 }

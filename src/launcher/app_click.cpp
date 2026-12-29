@@ -1,5 +1,6 @@
 #include "launcher/app.h"
 #include "launcher/integration.h"
+#include "launcher/layout.h"
 #include "launcher/options_sync.h"
 #include "launcher/servers_dat.h"
 #include "launcher/window.h"
@@ -20,16 +21,19 @@ void clear_dir(const std::string& dir) {
 }
 
 bool is_reset(Hit::Kind kind) {
-    return kind >= Hit::ResetCfg && kind <= Hit::ResetLauncherFull;
+    return kind >= Hit::ResetCfg && kind <= Hit::ResetEverything;
 }
 
+}
+
+void App::toggle_menu(Menu before, Menu menu) {
+    state_.menu = before == menu ? Menu::None : menu;
 }
 
 void App::click(Hit hit, const MousePoint& at) {
-    state_.focused_field = TextField::None;
-    if (hit != Hit::SetPresetsBtn) {
-        state_.presets_open = false;
-    }
+    Menu menu = state_.menu;
+    leave_field();
+    state_.menu = Menu::None;
 
     switch (hit.kind) {
     case Hit::DragBar:
@@ -51,25 +55,41 @@ void App::click(Hit hit, const MousePoint& at) {
     case Hit::TabSettings:
         set_tab(Tab::Settings);
         break;
-    case Hit::TabAbout:
-        set_tab(Tab::About);
-        break;
-    case Hit::GearShortcut:
-        state_.active_tab = Tab::Settings;
-        set_settings_sub(SettingsSub::Game);
-        break;
-    case Hit::HeroMain:
-        start_launch(std::nullopt);
-        break;
-    case Hit::HeroChevron:
-        if (!state_.hero_busy()) {
-            state_.toggle_version();
-            if (state_.hero_state != HeroState::Idle) {
-                state_.hero_state = HeroState::Idle;
-                state_.status_text = "Launch game to view details.";
-            }
-            show_version_presence();
+    case Hit::Accounts:
+        if (state_.accounts.active()) {
+            toggle_menu(menu, Menu::Accounts);
+        } else {
+            start_login();
         }
+        break;
+    case Hit::LaunchArrow:
+        if (!state_.hero_busy()) {
+            toggle_menu(menu, Menu::LaunchVersion);
+        }
+        break;
+    case Hit::SrvVersion:
+        if (!state_.hero_busy()) {
+            toggle_menu(menu, Menu::ServersVersion);
+        }
+        break;
+    case Hit::SetPresetsBtn:
+        toggle_menu(menu, Menu::Presets);
+        break;
+    case Hit::VersionItem:
+        if (hit.index < std::size(VERSIONS)) {
+            set_version(VERSIONS[hit.index]);
+        }
+        break;
+    case Hit::Field:
+        state_.focused_field = static_cast<TextField>(hit.index);
+        break;
+    case Hit::LaunchMain:
+        if (!state_.hero_busy()) {
+            start_launch(std::nullopt);
+        }
+        break;
+    case Hit::OpenReport:
+        open_target(state_.report_file);
         break;
     case Hit::ToastClose:
         state_.toast.reset();
@@ -82,39 +102,41 @@ void App::click(Hit hit, const MousePoint& at) {
         click_about(hit);
         break;
     }
+    update_hover();
     redraw();
 }
 
 void App::click_accounts(Hit hit) {
     AccountsStore& store = state_.accounts;
     switch (hit.kind) {
-    case Hit::Accounts:
-        state_.accounts_open = !state_.accounts_open;
-        break;
     case Hit::AccountsSelect:
         if (hit.index < store.accounts.size()) {
             store.selected = hit.index;
             store.save();
         }
-        state_.accounts_open = false;
         break;
     case Hit::AccountsRemove:
         if (hit.index >= store.accounts.size()) {
             break;
         }
-        if (state_.remove_account_confirm && state_.remove_account_confirm->index == hit.index) {
-            state_.avatars.erase(store.accounts[hit.index].uuid);
-            store.accounts.erase(store.accounts.begin() + static_cast<ptrdiff_t>(hit.index));
-            state_.remove_account_confirm.reset();
-            store.selected = store.accounts.empty() ? std::nullopt : std::optional<size_t>(0);
-            store.save();
-        } else {
-            state_.remove_account_confirm = RemoveConfirm{hit.index, 3};
+        if (!state_.removing_account(hit.index)) {
+            state_.remove_account_confirm = RemoveConfirm{hit.index, 4};
+            state_.menu = Menu::Accounts;
+            break;
         }
+        state_.avatars.erase(store.accounts[hit.index].uuid);
+        store.accounts.erase(store.accounts.begin() + static_cast<ptrdiff_t>(hit.index));
+        state_.remove_account_confirm.reset();
+        if (store.accounts.empty()) {
+            store.selected.reset();
+        } else {
+            size_t selected = store.selected.value_or(0);
+            store.selected = selected == hit.index ? 0 : selected > hit.index ? selected - 1 : selected;
+            state_.menu = Menu::Accounts;
+        }
+        store.save();
         break;
     case Hit::AccountsAddMs:
-        state_.accounts_open = false;
-        state_.ms_expires_left = 900;
         start_login();
         break;
     case Hit::ModalClose:
@@ -127,7 +149,6 @@ void App::click_accounts(Hit hit) {
         }
         break;
     case Hit::ModalRetry:
-        state_.ms_expires_left = 900;
         start_login();
         break;
     case Hit::ModalOpenLink:
@@ -146,12 +167,6 @@ void App::click_servers(Hit hit) {
     case Hit::SrvEdit:
         open_server_editor(hit.index);
         break;
-    case Hit::SrvName:
-        state_.focused_field = TextField::ServerName;
-        break;
-    case Hit::SrvAddress:
-        state_.focused_field = TextField::ServerAddr;
-        break;
     case Hit::SrvSave:
         save_server_editor();
         break;
@@ -163,6 +178,7 @@ void App::click_servers(Hit hit) {
         reload_servers(true);
         break;
     case Hit::SrvPlay:
+    case Hit::QuickServer:
         if (hit.index < state_.servers.size()) {
             start_launch(state_.servers[hit.index].address);
         }
@@ -180,28 +196,39 @@ void App::remove_server(size_t index) {
         return;
     }
     const ServerEntry server = state_.servers[index];
-    if (!state_.remove_server_confirm || state_.remove_server_confirm->index != index) {
+    if (!state_.removing_server(index)) {
         state_.remove_server_confirm = RemoveConfirm{index, 4};
-        state_.push_toast("Remove this server?", "Click the X again to remove it.");
         return;
     }
     state_.server_editor.reset();
-    state_.toast.reset();
     if (auto removed = servers_dat::remove(state_.settings.active_game_dir(), index, server); !removed) {
-        state_.push_toast("Not removed", removed.error);
+        state_.push_error("Not removed", removed.error);
     }
     reload_servers();
 }
 
-void App::pick_dir(std::string& dir, const char* note) {
-    if (state_.hero_busy()) {
-        state_.push_toast("Minecraft is running", "Close it first, then change the folder.");
+void App::click_folder(Hit hit) {
+    Settings& s = state_.settings;
+    bool game = hit.kind == Hit::SetGameDir;
+    bool downloads = hit.kind == Hit::SetDownloadsDir;
+    std::string& dir = game ? s.game_dir : downloads ? s.downloads_dir : s.jre_dir;
+    if (hit.index == FOLDER_OPEN) {
+        open_dir(dir);
         return;
     }
-    if (auto picked = pick_folder(hwnd_, dir)) {
+    if (state_.hero_busy()) {
+        state_.push_error("Minecraft is running", "Close it first, then change the folder.");
+        return;
+    }
+    if (hit.index == FOLDER_RESET) {
+        dir = game ? paths::game_dir() : downloads ? paths::downloads_dir() : paths::jre_dir();
+    } else if (auto picked = pick_folder(hwnd_, dir)) {
         dir = *picked;
-        state_.settings.save();
-        state_.push_toast("Folder changed", note);
+        state_.push_toast("Folder changed", game ? "Your worlds stay in the old folder." : downloads ? "Assets are downloaded there on the next launch." : "Java 8 is downloaded there on the next launch.");
+    }
+    s.save();
+    if (game) {
+        reload_servers();
     }
 }
 
@@ -215,6 +242,10 @@ bool App::confirm_reset(Hit::Kind action) {
 }
 
 void App::set_settings_sub(SettingsSub sub) {
+    if (sub == SettingsSub::About) {
+        state_.sysinfo.update_java(state_.settings.active_java_dir());
+    }
+    state_.reset_confirm.reset();
     state_.settings_sub = sub;
     state_.scroll_settings = 0.0f;
 }
@@ -232,15 +263,8 @@ void App::click_settings(Hit hit, const MousePoint& at) {
         state_.scroll_settings = std::min(state_.scroll_settings, state_.max_scroll_settings());
         s.save();
         break;
-    case Hit::SetSubGame:
-        set_settings_sub(SettingsSub::Game);
-        break;
-    case Hit::SetSubLauncher:
-        set_settings_sub(SettingsSub::Launcher);
-        break;
-    case Hit::SetSubReset:
-        set_settings_sub(SettingsSub::Reset);
-        state_.reset_confirm.reset();
+    case Hit::SetSub:
+        set_settings_sub(static_cast<SettingsSub>(hit.index));
         break;
     case Hit::SetPrealloc:
         set(s.preallocate, !s.preallocate);
@@ -250,20 +274,8 @@ void App::click_settings(Hit hit, const MousePoint& at) {
         SetCapture(hwnd_);
         update_ram(at);
         break;
-    case Hit::SetRamBox:
-        state_.focused_field = TextField::RamMb;
-        break;
     case Hit::SetFullscreen:
         set(s.fullscreen, !s.fullscreen);
-        break;
-    case Hit::SetResW:
-        state_.focused_field = TextField::ResW;
-        break;
-    case Hit::SetResH:
-        state_.focused_field = TextField::ResH;
-        break;
-    case Hit::SetPresetsBtn:
-        state_.presets_open = !state_.presets_open;
         break;
     case Hit::SetPresetItem:
         if (hit.index < std::size(RES_PRESETS)) {
@@ -271,28 +283,15 @@ void App::click_settings(Hit hit, const MousePoint& at) {
             s.res_height = RES_PRESETS[hit.index].height;
             s.save();
         }
-        state_.presets_open = false;
         break;
     case Hit::SetIntelFlag:
         set(s.intel_perf_flag, !s.intel_perf_flag);
         break;
-    case Hit::SetJvmInput:
-        state_.focused_field = TextField::JvmArgs;
-        break;
     case Hit::SetGameErr:
-        set(s.on_game_error, (s.on_game_error + 1) % 2);
+        set(s.on_game_error, choice);
         break;
     case Hit::SetGameCrash:
-        set(s.on_game_crash, (s.on_game_crash + 1) % 3);
-        break;
-    case Hit::SetCmdPre:
-        state_.focused_field = TextField::PreLaunch;
-        break;
-    case Hit::SetCmdWrap:
-        state_.focused_field = TextField::Wrapper;
-        break;
-    case Hit::SetCmdPost:
-        state_.focused_field = TextField::PostExit;
+        set(s.on_game_crash, choice);
         break;
     case Hit::SetOnLaunch:
         set(s.on_game_launch, choice);
@@ -305,6 +304,9 @@ void App::click_settings(Hit hit, const MousePoint& at) {
         discord_.set_mode(choice);
         show_version_presence();
         break;
+    case Hit::SetAnimations:
+        set(s.animations, !s.animations);
+        break;
     case Hit::SetStartup:
         set(s.on_system_startup, choice);
         integration::sync_startup(s);
@@ -315,125 +317,124 @@ void App::click_settings(Hit hit, const MousePoint& at) {
     case Hit::SetDeepVersion:
         set(s.deep_link_version, choice);
         break;
-    case Hit::SetGameDirOpen:
-        open_dir(s.game_dir);
-        break;
-    case Hit::SetGameDirReset:
-        set(s.game_dir, paths::game_dir());
-        break;
-    case Hit::SetGameDirPick:
-        pick_dir(s.game_dir, "Your worlds stay in the old folder.");
-        break;
-    case Hit::SetDownloadsDirOpen:
-        open_dir(s.downloads_dir);
-        break;
-    case Hit::SetDownloadsDirReset:
-        set(s.downloads_dir, paths::downloads_dir());
-        break;
-    case Hit::SetDownloadsDirPick:
-        pick_dir(s.downloads_dir, "Assets are downloaded there on the next launch.");
-        break;
-    case Hit::SetJreDirOpen:
-        open_dir(s.jre_dir);
-        break;
-    case Hit::SetJreDirReset:
-        set(s.jre_dir, paths::jre_dir());
-        break;
-    case Hit::SetJreDirPick:
-        pick_dir(s.jre_dir, "Java 8 is downloaded there on the next launch.");
+    case Hit::SetGameDir:
+    case Hit::SetDownloadsDir:
+    case Hit::SetJreDir:
+        click_folder(hit);
         break;
     default:
         break;
     }
 }
 
+void App::reset_done(const char* title) {
+    state_.push_toast(title, "Back to default.");
+}
+
 void App::click_reset(Hit hit) {
-    if (is_reset(hit.kind) && state_.hero_busy()) {
-        state_.push_toast("Minecraft is running", "Close it first, then reset.");
+    if (!is_reset(hit.kind)) {
         return;
     }
+    if (state_.hero_busy()) {
+        state_.push_error("Minecraft is running", "Close it first, then reset.");
+        return;
+    }
+    if (hit.kind >= Hit::ResetGameDir && !confirm_reset(hit.kind)) {
+        return;
+    }
+    constexpr char AGAIN[] = "Downloaded again on the next launch.";
     switch (hit.kind) {
     case Hit::ResetCfg:
         state_.settings.reset_game();
-        state_.push_toast("Config reset", "Game settings restored to default");
+        reset_done("Game settings reset");
         break;
     case Hit::ResetGameCfg:
         options_sync::reset(state_.settings.active_game_dir());
-        state_.push_toast("Game settings reset", "Cleared for both versions");
+        reset_done("Minecraft settings reset");
         break;
     case Hit::ResetAssets:
         clear_dir(state_.settings.active_assets_dir());
-        state_.push_toast("Assets cleared", "Will re-download on launch");
+        state_.push_toast("Assets deleted", AGAIN);
         break;
     case Hit::ResetDownloads:
         clear_dir(paths::downloads_dir());
         clear_dir(paths::libraries_dir());
         clear_dir(paths::versions_dir());
-        state_.push_toast("Downloads cleared", "Will re-download on launch");
+        state_.push_toast("Downloads deleted", AGAIN);
         break;
     case Hit::ResetJre:
         clear_dir(state_.settings.active_java_dir());
-        state_.push_toast("JRE cleared", "Java 8 will re-download on launch");
+        state_.push_toast("Java deleted", AGAIN);
         break;
     case Hit::ResetLauncherCfg:
         state_.settings.reset_launcher();
         apply_settings();
-        state_.push_toast("Launcher reset", "Launcher settings restored");
-        break;
-    case Hit::ResetAll:
-        if (confirm_reset(Hit::ResetAll)) {
-            clear_dir(paths::data_root());
-            state_.settings = Settings();
-            state_.settings.save();
-            apply_settings();
-            reload_servers();
-            state_.accounts = {};
-            state_.push_toast("All data reset", "%APPDATA%\\Com-Client recreated");
-        }
+        reload_servers();
+        reset_done("Launcher settings reset");
         break;
     case Hit::ResetGameDir:
-        if (confirm_reset(Hit::ResetGameDir)) {
-            clear_dir(paths::game_dir());
-            state_.push_toast("Game directory reset", "Cleared %APPDATA%\\Com-Client\\game");
-        }
+        clear_dir(paths::game_dir());
+        reload_servers();
+        state_.push_toast("Game folder cleared", {});
         break;
-    case Hit::ResetLauncherFull:
-        if (confirm_reset(Hit::ResetLauncherFull)) {
-            state_.settings = Settings();
-            state_.settings.save();
-            apply_settings();
-            state_.push_toast("Launcher reset", "Settings restored to default");
-        }
+    case Hit::ResetSettings:
+        state_.settings = Settings();
+        state_.settings.save();
+        apply_settings();
+        reload_servers();
+        reset_done("All settings reset");
         break;
     default:
+        clear_dir(paths::data_root());
+        state_.settings = Settings();
+        state_.settings.save();
+        apply_settings();
+        state_.accounts = {};
+        reload_servers();
+        state_.push_toast("Everything reset", {});
         break;
     }
+    state_.scroll_settings = std::min(state_.scroll_settings, state_.max_scroll_settings());
+}
+
+void App::copy_pc_data() {
+    std::string out = std::string("Com Client ") + version::APP_VERSION;
+    for (const auto& [label, value] : state_.sysinfo.lines()) {
+        out += "\r\n" + std::string(label) + ": " + value;
+    }
+    copy_clipboard(hwnd_, out);
+    state_.push_toast("Copied", {});
 }
 
 void App::click_about(Hit hit) {
-    switch (hit.kind) {
-    case Hit::AboutSupport:
-    case Hit::AboutDiscord:
+    if (hit == Hit::AboutCopy) {
+        copy_pc_data();
+        return;
+    }
+    if (hit.kind != Hit::AboutLink || hit.index >= std::size(ABOUT_LINKS)) {
+        return;
+    }
+    std::string logs = files::join(state_.settings.active_game_dir(), "logs");
+    std::string latest = files::join(logs, "latest.log");
+    switch (ABOUT_LINKS[hit.index].id) {
+    case LINK_DISCORD:
+    case LINK_SUPPORT:
         open_target(version::DISCORD_INVITE_URL);
         break;
-    case Hit::AboutDocs:
-    case Hit::AboutFaq:
-    case Hit::AboutGithub:
+    case LINK_GITHUB:
+    case LINK_DOCS:
+    case LINK_FAQ:
         open_target(version::REPO_URL);
         break;
-    case Hit::AboutLogsDir:
-        open_dir(files::join(state_.settings.active_game_dir(), "logs"));
-        break;
-    case Hit::AboutLogsLatest: {
-        std::string latest = files::join(state_.settings.active_game_dir(), "logs\\latest.log");
+    case LINK_LATEST_LOG:
         if (files::exists(latest)) {
             open_target(latest);
         } else {
-            state_.push_toast("No logs yet", "Launch Minecraft to generate latest.log");
+            state_.push_toast("No log yet", "Launch Minecraft once.");
         }
         break;
-    }
-    default:
+    case LINK_LOG_FOLDER:
+        open_dir(logs);
         break;
     }
 }

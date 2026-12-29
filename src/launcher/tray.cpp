@@ -8,7 +8,7 @@
 
 Tray::Tray(HWND hwnd)
     : hwnd_(hwnd),
-      icon_(icons::create_from_png(IDR_LOGO, static_cast<uint32_t>(std::max(GetSystemMetrics(SM_CXSMICON), 16)))),
+      icon_(icon_from_png(IDR_LOGO, static_cast<uint32_t>(std::max(GetSystemMetrics(SM_CXSMICON), 16)))),
       taskbar_msg_(RegisterWindowMessageW(L"TaskbarCreated")) {
     sync_menu_theme();
     add();

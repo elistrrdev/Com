@@ -11,13 +11,21 @@ enum class Tab {
     Home,
     Servers,
     Settings,
-    About,
 };
 
 enum class SettingsSub {
     Game,
     Launcher,
     Reset,
+    About,
+};
+
+enum class Menu {
+    None,
+    Accounts,
+    LaunchVersion,
+    ServersVersion,
+    Presets,
 };
 
 enum class TextField {
@@ -36,6 +44,7 @@ enum class TextField {
 struct ToastState {
     std::string title;
     std::string subtitle;
+    bool error = false;
     uint32_t ticks_left = 0;
 };
 
@@ -69,20 +78,24 @@ inline constexpr ResPreset RES_PRESETS[] = {
     {2560, 1440, "2560 x 1440"},
 };
 
+inline constexpr const char* VERSIONS[] = {"1.8.9", "1.7.10"};
+
 struct UiState {
     Tab active_tab = Tab::Home;
     SettingsSub settings_sub = SettingsSub::Game;
+    Menu menu = Menu::None;
     Hit hover;
     Settings settings;
     std::vector<ServerEntry> servers;
     AccountsStore accounts;
     SysInfo sysinfo;
-    std::string status_text = "Launch game to view details.";
+    std::string status_text;
+    float progress = 0.0f;
+    std::string report_file;
     HeroState hero_state = HeroState::Idle;
     bool hero_pressed = false;
     std::optional<ServerEditor> server_editor;
     TextField focused_field = TextField::None;
-    bool accounts_open = false;
     std::optional<RemoveConfirm> remove_account_confirm;
     std::optional<RemoveConfirm> remove_server_confirm;
     std::optional<ResetConfirm> reset_confirm;
@@ -93,19 +106,23 @@ struct UiState {
     std::string ms_uri = "https://www.microsoft.com/link";
     uint32_t ms_expires_left = 0;
     std::string ms_error;
-    bool presets_open = false;
     float scroll_settings = 0.0f;
     float scroll_servers = 0.0f;
     bool ram_dragging = false;
+    bool own_corners = false;
     std::optional<ToastState> toast;
 
     void push_toast(std::string title, std::string subtitle);
-    void toggle_version();
+    void push_error(std::string title, std::string subtitle);
     uint32_t max_ram_mb() const;
     float max_scroll_settings() const;
     float max_scroll_servers() const;
+    size_t quick_count() const;
     bool adding_server() const { return server_editor && !server_editor->index; }
     size_t server_row(size_t index) const { return index + (adding_server() ? 1 : 0); }
+    bool removing_account(size_t index) const { return remove_account_confirm && remove_account_confirm->index == index; }
+    bool removing_server(size_t index) const { return remove_server_confirm && remove_server_confirm->index == index; }
     bool reset_armed(Hit::Kind action) const { return reset_confirm && reset_confirm->action == action; }
     bool hero_busy() const { return hero_state == HeroState::Launching || hero_state == HeroState::Running; }
+    bool hero_failed() const { return hero_state == HeroState::Error || hero_state == HeroState::Crashed; }
 };

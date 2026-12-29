@@ -59,7 +59,7 @@ Result<std::string> ensure_jre8(const std::string& dest, const StatusFn& status)
     if (files::exists(exe)) {
         return exe;
     }
-    status("Finding Java 8 x64 download...");
+    status("Looking for Java 8", 0.0f);
     auto url = resolve_azul_url();
     if (!url) {
         url = resolve_adoptium_github_url();
@@ -67,12 +67,14 @@ Result<std::string> ensure_jre8(const std::string& dest, const StatusFn& status)
     if (!url) {
         return url;
     }
-    status("Downloading managed Java 8...");
-    auto bytes = http::get_bytes(*url);
+    status("Downloading Java 8", 0.05f);
+    auto bytes = http::get_bytes(*url, [&](uint64_t done, uint64_t total) {
+        status("Downloading Java 8", 0.05f + 0.8f * http::part(done, total));
+    });
     if (!bytes) {
         return R::fail(bytes.error);
     }
-    status("Extracting Java 8...");
+    status("Unpacking Java 8", 0.85f);
     files::remove_tree(dest);
     auto extracted = zip::extract_strip_top(*bytes, dest);
     if (!extracted) {

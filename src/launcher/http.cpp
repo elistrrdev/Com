@@ -60,7 +60,7 @@ Result<JsonResponse> lenient(Result<Response> res) {
 
 }
 
-Result<Response> request(const wchar_t* method, const std::string& url, const char* content_type, std::string_view body, const std::string& bearer) {
+Result<Response> request(const wchar_t* method, const std::string& url, const char* content_type, std::string_view body, const std::string& bearer, const Progress& progress) {
     using R = Result<Response>;
     auto parsed = parse_url(url);
     if (!parsed) {
@@ -126,6 +126,9 @@ Result<Response> request(const wchar_t* method, const std::string& url, const ch
         if (got == 0) {
             break;
         }
+        if (progress) {
+            progress(out.body.size(), expected);
+        }
     }
     if (sized && out.body.size() < expected) {
         return cut_off();
@@ -133,8 +136,8 @@ Result<Response> request(const wchar_t* method, const std::string& url, const ch
     return out;
 }
 
-Result<Bytes> get_bytes(const std::string& url) {
-    auto res = request(L"GET", url, nullptr, {}, {});
+Result<Bytes> get_bytes(const std::string& url, const Progress& progress) {
+    auto res = request(L"GET", url, nullptr, {}, {}, progress);
     if (!res) {
         return Result<Bytes>::fail_from(res);
     }

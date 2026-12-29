@@ -1,18 +1,13 @@
 1 ICON "assets/logo-bg.ico"
 2 ICON "assets/logo.ico"
-3 ICON "assets/logo-grey.ico"
 
 201 RCDATA "assets/logo.png"
-202 RCDATA "assets/logo-grey.png"
 203 RCDATA "assets/logo-bg.png"
 204 RCDATA "assets/wallpaper/background.png"
-205 RCDATA "assets/wallpaper/releases/v2026-12-25.png"
 
 211 RCDATA "assets/fonts/Barlow/Barlow-Regular.ttf"
 212 RCDATA "assets/fonts/Barlow/Barlow-Medium.ttf"
 213 RCDATA "assets/fonts/Barlow/Barlow-SemiBold.ttf"
-214 RCDATA "assets/fonts/Barlow/Barlow-Bold.ttf"
-215 RCDATA "assets/fonts/Barlow/Barlow-ExtraBold.ttf"
 
 1 24 "launcher/launcher.manifest"
 

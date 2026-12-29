@@ -45,6 +45,7 @@ void visit_settings(S& s, Visit visit) {
     visit("on_game_launch", s.on_game_launch);
     visit("on_game_close", s.on_game_close);
     visit("discord_rpc", s.discord_rpc);
+    visit("animations", s.animations);
     visit("on_system_startup", s.on_system_startup);
     visit("deep_link_behavior", s.deep_link_behavior);
     visit("deep_link_version", s.deep_link_version);
@@ -139,6 +140,7 @@ void Settings::reset_launcher() {
     on_game_launch = def.on_game_launch;
     on_game_close = def.on_game_close;
     discord_rpc = def.discord_rpc;
+    animations = def.animations;
     on_system_startup = def.on_system_startup;
     deep_link_behavior = def.deep_link_behavior;
     deep_link_version = def.deep_link_version;

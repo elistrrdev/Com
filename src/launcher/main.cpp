@@ -17,10 +17,16 @@ constexpr DWORD MAX_LINK_BYTES = 2048;
 constexpr uint8_t STARTUP_HIDDEN = 1;
 
 std::unique_ptr<App> app;
+bool own_corners = false;
+
+void round_corners(HWND hwnd, int w, int h) {
+    int d = scale_px(static_cast<int>(WINDOW_RADIUS) * 2, window_dpi(hwnd));
+    SetWindowRgn(hwnd, CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d), TRUE);
+}
 
 void on_create(HWND hwnd) {
     DWM_WINDOW_CORNER_PREFERENCE corner = DWMWCP_ROUND;
-    DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
+    own_corners = FAILED(DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner)));
     BOOL dark = TRUE;
     DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
     SetTimer(hwnd, TIMER_TOAST, 1000, nullptr);
@@ -113,6 +119,9 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_SIZE:
+        if (own_corners && wp != SIZE_MINIMIZED) {
+            round_corners(hwnd, LOWORD(lp), HIWORD(lp));
+        }
         if (app) {
             app->resize(LOWORD(lp), HIWORD(lp));
         }
@@ -145,8 +154,8 @@ HWND create_main_window(HINSTANCE instance) {
     wc.style = CS_HREDRAW | CS_VREDRAW;
     wc.lpfnWndProc = wnd_proc;
     wc.hInstance = instance;
-    wc.hIcon = icons::create_from_png(IDR_LOGO_BG, static_cast<uint32_t>(std::max(GetSystemMetrics(SM_CXICON), 32)));
-    wc.hIconSm = icons::create_from_png(IDR_LOGO_BG, static_cast<uint32_t>(std::max(GetSystemMetrics(SM_CXSMICON), 16)));
+    wc.hIcon = icon_from_png(IDR_LOGO_BG, static_cast<uint32_t>(std::max(GetSystemMetrics(SM_CXICON), 32)));
+    wc.hIconSm = icon_from_png(IDR_LOGO_BG, static_cast<uint32_t>(std::max(GetSystemMetrics(SM_CXSMICON), 16)));
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.lpszClassName = WINDOW_CLASS;
     RegisterClassExW(&wc);
@@ -175,8 +184,12 @@ void run(HINSTANCE instance, const integration::StartArgs& args) {
     int w = scale_px(BASE_WIDTH, dpi);
     int h = scale_px(BASE_HEIGHT, dpi);
     SetWindowPos(hwnd, nullptr, (GetSystemMetrics(SM_CXSCREEN) - w) / 2, (GetSystemMetrics(SM_CYSCREEN) - h) / 2, w, h, SWP_NOZORDER);
+    if (own_corners) {
+        round_corners(hwnd, w, h);
+    }
 
     UiState state;
+    state.own_corners = own_corners;
     state.settings = Settings::load();
     state.accounts = AccountsStore::load();
     state.sysinfo = SysInfo::gather(state.settings.active_java_dir());

@@ -8,11 +8,13 @@ namespace events {
 
 struct Status {
     std::string text;
+    float progress = 0.0f;
 };
 
 struct Toast {
     std::string title;
     std::string subtitle;
+    bool error = false;
 };
 
 struct MsDeviceCode {
@@ -51,7 +53,7 @@ struct ServerPing {
 struct GameState {
     HeroState state = HeroState::Idle;
     std::string message;
-    std::string crash_report;
+    std::string report_file;
 };
 
 struct UpdateStarting {};

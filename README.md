@@ -11,13 +11,13 @@
 Com is a native Windows launcher for Minecraft Java Edition 1.7.10 and 1.8.9. It keeps all of its files sorted inside `%APPDATA%\Com-Client`, completely separate from `.minecraft`, and handles downloading Java 8, game versions, assets and libraries for you.
 
 - **Accounts** - sign in with your Microsoft account using a device code or QR code. Tokens are stored encrypted with Windows DPAPI, so only your Windows user can read them. Your password is never asked for.
-- **Versions** - switch between Minecraft 1.8.9 and 1.7.10 straight from the launch button.
-- **Servers** - check live player counts, add your servers, launch straight into them and sync your list with in-game `servers.dat`.
+- **Versions** - switch between Minecraft 1.8.9 and 1.7.10 straight from the launch button, which also shows the download progress.
+- **Servers** - check live player counts, add your servers and launch straight into them, also from the icons on the Home page. The list is the same as in the game (`servers.dat`).
 - **Settings** - control RAM allocation, preallocation, resolution, fullscreen, JVM arguments, custom launch commands, launcher behavior and directories, plus quick reset tools.
-- **Discord status** - shows your Com activity in Discord while the launcher or game is running.
-- **About** - launcher version, detected Java version, your CPU/RAM/GPU specs and shortcuts to logs and resources.
+- **Discord status** - shows your Com activity in Discord while the launcher or game is running. It can also show only that Com Client is open, or nothing.
+- **About** - launcher version, Java version, your CPU/RAM/GPU specs and shortcuts to logs and resources, in the settings.
 
-Com runs without admin rights, has no telemetry and only talks to Microsoft, Mojang, GitHub (for updates and the latest license), Adoptium (for Java 8) and Discord on your PC. The exact list is in section 8 of the [license](LICENSE).
+Com runs without admin rights, has no telemetry and only talks to Microsoft, Mojang, GitHub (for updates and the latest license), Azul or Adoptium (for Java 8), the servers in your list and Discord on your PC. The exact list is in section 8 of the [license](LICENSE).
 
 ## Install
 

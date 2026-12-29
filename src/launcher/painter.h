@@ -1,112 +1,139 @@
 #pragma once
 
-#include "launcher/geometry.h"
 #include "launcher/icons.h"
-#include "launcher/ui_state.h"
+#include "launcher/layout.h"
+#include "launcher/motion.h"
 #include "shared/colors.h"
 
-using Microsoft::WRL::ComPtr;
-
-inline constexpr float NAV_LOGO_DIP = 40.0f;
-inline constexpr float FOOTER_LOGO_DIP = 18.0f;
-inline constexpr float SERVER_ICON_DIP = 44.0f;
-
-struct TextFormats {
-    ComPtr<IDWriteTextFormat> nav;
-    ComPtr<IDWriteTextFormat> btn;
-    ComPtr<IDWriteTextFormat> btn_left;
-    ComPtr<IDWriteTextFormat> hero;
-    ComPtr<IDWriteTextFormat> title;
-    ComPtr<IDWriteTextFormat> section;
-    ComPtr<IDWriteTextFormat> body;
-    ComPtr<IDWriteTextFormat> body_bold;
-    ComPtr<IDWriteTextFormat> body_center;
-    ComPtr<IDWriteTextFormat> small_left;
-    ComPtr<IDWriteTextFormat> small_right;
-    ComPtr<IDWriteTextFormat> small_center;
-    ComPtr<IDWriteTextFormat> tooltip;
-    ComPtr<IDWriteTextFormat> code;
+struct ServerIcon {
+    Microsoft::WRL::ComPtr<ID2D1Bitmap> row;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap> quick;
 };
 
 struct Bitmaps {
-    ComPtr<ID2D1Bitmap> logo;
-    ComPtr<ID2D1Bitmap> logo_grey;
-    ComPtr<ID2D1Bitmap> wall;
-    ComPtr<ID2D1Bitmap> banner;
-    std::map<std::string, ComPtr<ID2D1Bitmap>> avatars;
-    std::map<std::string, ComPtr<ID2D1Bitmap>> server_icons;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap> logo_home;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap> logo_about;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap> wall;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap> wall_blurred;
+    std::map<std::string, Microsoft::WRL::ComPtr<ID2D1Bitmap>> avatars;
+    std::map<std::string, ServerIcon> server_icons;
 };
 
-struct CodeGroup {
-    float code_x = 0.0f;
-    float code_w = 0.0f;
-    float copy_x = 0.0f;
+struct ButtonStyle {
+    uint32_t fill;
+    uint32_t hover;
+    uint32_t text;
+    Font font;
 };
 
-CodeGroup ms_code_group(IDWriteFactory* dwrite, IDWriteTextFormat* format, float modal_x, const std::string& code);
+inline constexpr ButtonStyle BUTTON_NORMAL = {colors::BUTTON, colors::BUTTON_HOVER, colors::TEXT, Font::Text};
+inline constexpr ButtonStyle BUTTON_PRIMARY = {colors::PRIMARY, colors::PRIMARY_HOVER, colors::INK, Font::Strong};
+inline constexpr ButtonStyle BUTTON_RED = {colors::RED, colors::RED_HOVER, colors::WHITE, Font::Text};
+inline constexpr ButtonStyle BUTTON_RED_DARK = {colors::RED_DARK, colors::RED_DARK_HOVER, colors::RED_DARK_TEXT, Font::Text};
+
+inline constexpr float LOGO_IMAGE = 1024.0f;
+inline constexpr float LOGO_X = 60.0f;
+inline constexpr float LOGO_Y = 190.0f;
+inline constexpr float LOGO_W = 920.0f;
+inline constexpr float ICON_LINE = 1.6f;
+inline constexpr float ICON_LINE_BOLD = 2.1f;
+
+inline constexpr auto ALIGN_LEFT = DWRITE_TEXT_ALIGNMENT_LEADING;
+inline constexpr auto ALIGN_CENTER = DWRITE_TEXT_ALIGNMENT_CENTER;
+inline constexpr auto ALIGN_RIGHT = DWRITE_TEXT_ALIGNMENT_TRAILING;
 
 class Painter {
 public:
-    Painter(ID2D1RenderTarget* rt, ID2D1Factory* d2d, IDWriteFactory* dwrite, ID2D1SolidColorBrush* brush, const TextFormats& fmt, const Bitmaps& bitmaps, const UiState& state, float w, float h)
-        : rt_(rt), canvas_{rt, d2d}, dwrite_(dwrite), brush_(brush), fmt_(fmt), bitmaps_(bitmaps), state_(state), w_(w), h_(h), footer_y_(h - 38.0f) {}
+    Painter(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, const Fonts& fonts, const IconSet& icons, const Bitmaps& bitmaps, const UiState& state, Motion* motion, float w, float h, float scale)
+        : rt_(rt), brush_(brush), fonts_(fonts), icons_(icons), bitmaps_(bitmaps), state_(state), motion_(motion), at_(state, fonts, w, h), scale_(scale), line_(std::max(std::floor(scale), 1.0f) / scale) {}
 
     void draw();
 
 private:
+    void draw_page();
     void draw_wallpaper();
+    void draw_sharp_wallpaper(const D2D1_RECT_F& window);
     void draw_top_bar();
-    void draw_footer();
-    void draw_window_tooltip();
+    void draw_menu();
+    void draw_accounts_menu();
 
     void draw_home();
-    void draw_hero();
-    void draw_status_bar();
-    void draw_release_card();
+    void draw_launch_button();
+    void draw_launch_label(const std::string& label, std::optional<Icon> icon, float icon_size, uint32_t ink);
+    void draw_quick_servers();
+    void draw_quick_tip(size_t index);
+    void draw_status_line();
 
     void draw_servers();
     void draw_server_row(size_t index, const ServerEntry& server);
     void draw_server_editor(const ServerEditor& editor);
+    void draw_server_icon(const std::string& icon, const D2D1_RECT_F& r, bool quick);
 
     void draw_settings();
-    void draw_settings_game();
-    void draw_settings_game_advanced();
-    void draw_settings_launcher();
-    void draw_settings_reset();
-    void draw_scrollbar(float scroll, float max_scroll);
-    void draw_presets_menu();
-    void draw_choice_row(float y, const char* title, const char* desc, std::initializer_list<const char*> labels, uint8_t active, Hit::Kind hit);
-    void draw_dir_row(float y, const char* title, const char* desc, const std::string& value, Hit open_hit, Hit reset_hit, Hit pick_hit);
-
+    void draw_side();
+    void draw_advanced();
+    void draw_panel();
+    void draw_setting(size_t index, const SettingRow& row);
+    void draw_memory(size_t index);
+    void draw_window_size(size_t index);
+    void draw_choices(size_t index, const SettingRow& row);
+    void draw_folder(size_t index, const SettingRow& row);
     void draw_about();
 
-    void draw_accounts_menu();
-    void draw_ms_modal();
-    void draw_qr_box(float mx, float my);
-    void draw_toast(const ToastState& toast);
+    void draw_modal_shade();
+    void draw_modal();
+    void draw_qr(const D2D1_RECT_F& box);
+    void draw_toast();
 
+    void moved(D2D1_POINT_2F by, float alpha, void (Painter::*draw)());
+    void transition(Motion::Part part, bool visible, D2D1_POINT_2F way, void (Painter::*draw)());
+    float follow(size_t key, float target) { return motion_ ? motion_->follow(key, target) : target; }
+
+    float snap(float v) const { return std::round(v * scale_) / scale_; }
+    D2D1_RECT_F snap(const D2D1_RECT_F& r) const { return {snap(r.left), snap(r.top), snap(r.right), snap(r.bottom)}; }
     ID2D1SolidColorBrush* brush(uint32_t hex, float a = 1.0f);
-    void put_text(std::string_view s, const ComPtr<IDWriteTextFormat>& format, const D2D1_RECT_F& r, uint32_t hex, float a = 1.0f);
-    void fill_rr(const D2D1_ROUNDED_RECT& r, uint32_t hex, float a = 1.0f);
-    void stroke_rr(const D2D1_ROUNDED_RECT& r, uint32_t hex, float a = 1.0f, float line = 1.0f);
-    ComPtr<ID2D1LinearGradientBrush> gradient(std::span<const D2D1_GRADIENT_STOP> stops, D2D1_POINT_2F from, D2D1_POINT_2F to);
-    bool draw_avatar(const std::string& uuid, float x, float y);
-    void button(float x, float y, float bw, float bh, std::string_view label, bool active, bool hovered, bool danger = false);
-    void checkbox(float x, float y, std::string_view label, bool checked, bool hovered);
-    void input_box(float x, float y, float bw, float bh, const std::string& value, std::string_view placeholder, TextField field);
-    void section(std::string_view title, std::string_view desc, float y, float title_w, float desc_w);
+    void fill(const D2D1_RECT_F& r, float radius, uint32_t hex, float a = 1.0f);
+    void outline(const D2D1_RECT_F& r, float radius, uint32_t hex, float a = 1.0f);
+    void split_line(float x, float y, float w);
+    void glass(const D2D1_RECT_F& r, float radius = RADIUS, bool hover = false);
+    void popup(const D2D1_RECT_F& r);
+    void bitmap(ID2D1Bitmap* image, const D2D1_RECT_F& r, float radius, D2D1_BITMAP_INTERPOLATION_MODE mode);
+    void logo(ID2D1Bitmap* image, float x, float y, float w);
+    void text(std::string_view s, Font font, const D2D1_RECT_F& r, uint32_t hex, DWRITE_TEXT_ALIGNMENT align = ALIGN_LEFT, bool wrap = false, float a = 1.0f);
+    void icon(Icon id, float cx, float cy, float size, uint32_t hex, float a = 1.0f, float line = ICON_LINE);
+    void arrow_down(float cx, float cy, float size, uint32_t hex, float a = 1.0f, float line = ICON_LINE);
+    void icon_button(Icon id, const D2D1_RECT_F& r, float size, bool hover);
+    void button(const D2D1_RECT_F& r, std::string_view label, const ButtonStyle& style, bool hover);
+    void toggle(const D2D1_RECT_F& r, bool on, bool hover, Hit::Kind key);
+    void input(const D2D1_RECT_F& r, const std::string& value, std::string_view placeholder, TextField field, std::string_view unit = {});
+    void head(const std::string& uuid, float x, float y, uint32_t fallback);
+    void clip(const D2D1_RECT_F& r) { rt_->PushAxisAlignedClip(snap(r), D2D1_ANTIALIAS_MODE_ALIASED); }
+    void unclip() { rt_->PopAxisAlignedClip(); }
+    void scrollbar(const D2D1_RECT_F& view, float x, float scroll, float max_scroll);
     bool hovered(Hit hit) const { return state_.hover == hit; }
 
     ID2D1RenderTarget* rt_;
-    icons::Canvas canvas_;
-    IDWriteFactory* dwrite_;
     ID2D1SolidColorBrush* brush_;
-    const TextFormats& fmt_;
+    const Fonts& fonts_;
+    const IconSet& icons_;
     const Bitmaps& bitmaps_;
     const UiState& state_;
-    float w_;
-    float h_;
-    float footer_y_;
+    Motion* motion_;
+    Layout at_;
+    float scale_;
+    float line_;
+    float alpha_ = 1.0f;
 };
+
+std::string ping_label(const ServerEntry& server);
+std::string plain_name(const std::string& name);
+
+constexpr float mix(float from, float to, float part) {
+    return from + (to - from) * part;
+}
+
+D2D1_RECT_F mix(const D2D1_RECT_F& from, const D2D1_RECT_F& to, float part);
+uint32_t mix_color(uint32_t from, uint32_t to, float part);
 
 constexpr D2D1_COLOR_F to_color(uint32_t hex, float a) {
     return {

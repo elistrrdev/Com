@@ -78,7 +78,7 @@ std::string find_debug_dir() {
     return {};
 }
 
-std::string ensure_file(const std::string& path, const std::string& url, const std::string& expected_sha1) {
+std::string ensure_file(const std::string& path, const std::string& url, const std::string& expected_sha1, const http::Progress& progress = {}) {
     if (files::exists(path)) {
         if (expected_sha1.empty()) {
             return {};
@@ -88,7 +88,7 @@ std::string ensure_file(const std::string& path, const std::string& url, const s
             return {};
         }
     }
-    auto bytes = http::get_bytes(url);
+    auto bytes = http::get_bytes(url, progress);
     if (!bytes) {
         return bytes.error;
     }
@@ -149,6 +149,22 @@ const char* optimizer_tweaker(const std::string& version_id) {
     return version_id == "1.8.9" ? "dev.elistrr.optimizer.tweak.v1_8_9.OptimizerTweaker" : "dev.elistrr.optimizer.tweak.v1_7_10.OptimizerTweaker";
 }
 
+struct Stage {
+    float from;
+    float to;
+};
+
+constexpr Stage STAGE_SESSION = {0.0f, 0.03f};
+constexpr Stage STAGE_JAVA = {0.03f, 0.2f};
+constexpr Stage STAGE_VERSION = {0.2f, 0.22f};
+constexpr Stage STAGE_CLIENT = {0.22f, 0.3f};
+constexpr Stage STAGE_LIBRARIES = {0.3f, 0.42f};
+constexpr Stage STAGE_ASSETS = {0.42f, 0.92f};
+constexpr Stage STAGE_MOD = {0.92f, 0.95f};
+constexpr Stage STAGE_OPTIMIZER = {0.95f, 0.98f};
+constexpr Stage STAGE_START = {0.98f, 1.0f};
+constexpr float PROGRESS_STEP = 0.002f;
+
 class LaunchJob {
 public:
     LaunchJob(LaunchRequest request, const EventChannel& tx)
@@ -169,26 +185,29 @@ public:
         download_assets();
         prepare_tweakers();
         if (id_ == "1.7.10" && !has_mod_) {
-            fail_with_toast("Com-Mod is missing", "1.7.10 needs Com-Mod to keep its worlds separate. Check your internet connection and try again.");
+            fail("Com-Mod is missing. 1.7.10 needs it to keep its worlds separate. Check your internet connection and try again.");
             return;
         }
         prepare_game_dir();
         std::vector<std::string> args = build_args();
-        status("Launching Minecraft " + id_ + "...");
+        status(STAGE_START, "Starting Minecraft " + id_, 1.0f);
         start_and_wait(args);
     }
 
 private:
-    void status(const std::string& text) const { tx_.send(events::Status{text}); }
+    void status(Stage stage, const std::string& text, float part) {
+        float progress = std::max(stage.from + (stage.to - stage.from) * part, progress_);
+        if (text == status_ && progress - progress_ < PROGRESS_STEP) {
+            return;
+        }
+        status_ = text;
+        progress_ = progress;
+        tx_.send(events::Status{text, progress});
+    }
 
     bool fail(const std::string& message) const {
         tx_.send(events::GameState{HeroState::Error, message, {}});
         return false;
-    }
-
-    bool fail_with_toast(const char* title, const std::string& message) const {
-        tx_.send(events::Toast{title, message});
-        return fail(message);
     }
 
     bool write_log_config() {
@@ -201,7 +220,7 @@ private:
         if (account_.refresh_token.empty()) {
             return true;
         }
-        status("Refreshing Microsoft session...");
+        status(STAGE_SESSION, "Checking your account", 0.0f);
         auto fresh = auth::refresh_account(account_);
         if (!fresh && fresh.offline) {
             offline_ = true;
@@ -209,7 +228,7 @@ private:
             return true;
         }
         if (!fresh) {
-            return fail_with_toast("Session expired", fresh.error);
+            return fail(fresh.error);
         }
         account_ = *fresh;
         tx_.send(events::MsTokenRefreshed{account_});
@@ -217,9 +236,9 @@ private:
     }
 
     bool prepare_java() {
-        auto exe = ensure_jre8(settings_.active_java_dir(), [this](const std::string& s) { status(s); });
+        auto exe = ensure_jre8(settings_.active_java_dir(), [this](const std::string& text, float part) { status(STAGE_JAVA, text, part); });
         if (!exe) {
-            return fail_with_toast("Java 8 error", exe.error);
+            return fail("Java 8 is not ready. " + exe.error);
         }
         java_exe_ = *exe;
         return true;
@@ -258,7 +277,7 @@ private:
         std::string json_path = files::join(ver_dir_, id_ + ".json");
         std::string error = "No internet connection.";
         if (!offline_) {
-            status("Fetching manifest for " + id_ + "...");
+            status(STAGE_VERSION, "Checking Minecraft " + id_, 0.0f);
             if (auto fetched = fetch_version_json()) {
                 ver_json_ = std::move(*fetched);
                 files::create_dirs(ver_dir_);
@@ -272,7 +291,7 @@ private:
         auto cached = files::read_text(json_path);
         auto parsed = cached ? json::parse(*cached).value : std::nullopt;
         if (!parsed || !is_version_json(*parsed)) {
-            return fail_with_toast("Could not prepare Minecraft", error + " Start " + id_ + " once with internet, after that it also works offline.");
+            return fail(error + " Start " + id_ + " once with internet, after that it also works offline.");
         }
         ver_json_ = std::move(*parsed);
         return true;
@@ -284,8 +303,10 @@ private:
         if (!client["url"].is_string()) {
             return true;
         }
-        status("Verifying Minecraft " + id_ + " jar...");
-        std::string err = ensure_file(client_jar_, client["url"].str(), client["sha1"].str());
+        status(STAGE_CLIENT, "Checking Minecraft " + id_, 0.0f);
+        std::string err = ensure_file(client_jar_, client["url"].str(), client["sha1"].str(), [this](uint64_t done, uint64_t total) {
+            status(STAGE_CLIENT, "Downloading Minecraft " + id_, http::part(done, total));
+        });
         return err.empty() || fail(err);
     }
 
@@ -306,9 +327,7 @@ private:
             if (!rule_allows_windows(lib["rules"])) {
                 continue;
             }
-            if (i % 5 == 0) {
-                status("Checking libraries " + std::to_string(i + 1) + "/" + std::to_string(libs.size()) + "...");
-            }
+            status(STAGE_LIBRARIES, "Checking libraries " + std::to_string(i + 1) + " of " + std::to_string(libs.size()), http::part(i, libs.size()));
             const json::Value& artifact = lib["downloads"]["artifact"];
             if (downloadable(artifact)) {
                 std::string path = library_path(artifact);
@@ -349,7 +368,7 @@ private:
             return;
         }
         std::string index_path = files::join(settings_.active_assets_dir(), "indexes\\" + asset_index_ + ".json");
-        status("Downloading asset index...");
+        status(STAGE_ASSETS, "Checking assets", 0.0f);
         if (!ensure_file(index_path, index["url"].str(), index["sha1"].str()).empty()) {
             return;
         }
@@ -370,9 +389,7 @@ private:
             if (offline_ || files::exists(path)) {
                 continue;
             }
-            if (i % 15 == 0) {
-                status("Downloading assets " + std::to_string(i + 1) + "/" + std::to_string(objects.size()) + "...");
-            }
+            status(STAGE_ASSETS, "Downloading assets " + std::to_string(i + 1) + " of " + std::to_string(objects.size()), http::part(i, objects.size()));
             ensure_file(path, "https://resources.download.minecraft.net/" + prefix + "/" + hash, hash);
         }
     }
@@ -382,13 +399,12 @@ private:
     }
 
     void prepare_tweakers() {
-        StatusFn report = [this](const std::string& s) { status(s); };
-        auto mod_jar = mod_updater::ensure_jar(Component::Mod, id_, report);
-        auto optimizer_jar = mod_updater::ensure_jar(Component::Optimizer, id_, report);
+        auto mod_jar = mod_updater::ensure_jar(Component::Mod, id_, [this](const std::string& text, float part) { status(STAGE_MOD, text, part); });
+        auto optimizer_jar = mod_updater::ensure_jar(Component::Optimizer, id_, [this](const std::string& text, float part) { status(STAGE_OPTIMIZER, text, part); });
         main_class_ = ver_json_["mainClass"].str("net.minecraft.client.main.Main");
         if (mod_jar || optimizer_jar) {
             std::string wrapper = files::join(paths::libraries_dir(), version::LAUNCHWRAPPER_REL_PATH);
-            status("Checking LaunchWrapper...");
+            status(STAGE_START, "Checking LaunchWrapper", 0.0f);
             if (ensure_file(wrapper, version::LAUNCHWRAPPER_URL, version::LAUNCHWRAPPER_SHA1).empty()) {
                 if (!on_classpath(wrapper)) {
                     classpath_.insert(classpath_.begin(), wrapper);
@@ -537,22 +553,27 @@ private:
         }
         auto process = spawn_process(spec);
         if (!process) {
-            fail("Failed to start Java: " + process.error);
+            fail("Could not start Java. " + process.error);
             return;
         }
         uint64_t started = system_time();
-        tx_.send(events::GameState{HeroState::Running, "Running Minecraft " + id_, {}});
+        tx_.send(events::GameState{HeroState::Running, {}, {}});
         DWORD code = wait_process(*process);
         run_custom_cmd(settings_.post_exit_cmd, id_, game_dir_);
         if (code == 0) {
-            tx_.send(events::GameState{HeroState::Idle, "Launch game to view details.", {}});
-        } else {
-            std::string report = newest_file(files::join(game_dir_, "crash-reports"), "*.txt", started);
-            if (report.empty()) {
-                report = newest_file(game_dir_, "hs_err_pid*.log", started);
-            }
-            tx_.send(events::GameState{HeroState::Crashed, "Minecraft exited with code " + std::to_string(static_cast<int32_t>(code)) + ".", report});
+            tx_.send(events::GameState{HeroState::Idle, {}, {}});
+            return;
         }
+        std::string report = newest_file(files::join(game_dir_, "crash-reports"), "*.txt", started);
+        if (report.empty()) {
+            report = newest_file(game_dir_, "hs_err_pid*.log", started);
+        }
+        if (!report.empty()) {
+            tx_.send(events::GameState{HeroState::Crashed, "Minecraft " + id_ + " crashed.", report});
+            return;
+        }
+        std::string log = newest_file(files::join(game_dir_, "logs"), "latest.log", started);
+        tx_.send(events::GameState{HeroState::Error, "Minecraft " + id_ + " closed with an error.", log});
     }
 
     std::string id_;
@@ -561,6 +582,8 @@ private:
     std::optional<std::string> server_addr_;
     const EventChannel& tx_;
 
+    std::string status_;
+    float progress_ = 0.0f;
     std::string log_config_;
     std::string java_exe_;
     std::string ver_dir_;

@@ -2,6 +2,7 @@
 
 #include "launcher/auth.h"
 #include "launcher/integration.h"
+#include "launcher/layout.h"
 #include "launcher/minecraft.h"
 #include "launcher/servers.h"
 #include "launcher/servers_dat.h"
@@ -17,6 +18,8 @@ struct Overloaded : Fns... {
 };
 
 constexpr char RECOMMENDED_VERSION[] = "1.8.9";
+constexpr size_t MEMORY_ROW = 0;
+constexpr uint32_t LOGIN_SECONDS = 900;
 
 template <class Confirm>
 bool count_down(std::optional<Confirm>& confirm) {
@@ -29,15 +32,6 @@ bool count_down(std::optional<Confirm>& confirm) {
         --confirm->ticks_left;
     }
     return true;
-}
-
-void prompt_crash_report(const std::string& report) {
-    std::thread([report] {
-        std::wstring text = L"Minecraft crashed.\n\nDo you want to open the crash report?";
-        if (MessageBoxW(nullptr, text.c_str(), L"Com Client", MB_YESNO | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST) == IDYES) {
-            open_target(report);
-        }
-    }).detach();
 }
 
 float to_dip(int px, float scale) {
@@ -66,6 +60,9 @@ void App::redraw() const {
 
 void App::paint() {
     renderer_.draw(hwnd_, dpi_, state_);
+    if (renderer_.animating()) {
+        redraw();
+    }
 }
 
 void App::resize(uint32_t w, uint32_t h) {
@@ -106,10 +103,11 @@ void App::tick() {
     dirty |= count_down(state_.remove_account_confirm);
     dirty |= count_down(state_.remove_server_confirm);
     dirty |= count_down(state_.reset_confirm);
-    bool idle = state_.active_tab == Tab::Servers && !state_.server_editor;
-    if (idle && files::modified_time(servers_dat::path(state_.settings.active_game_dir())) != servers_time_) {
-        reload_servers();
-        dirty = true;
+    bool shows_servers = state_.active_tab != Tab::Settings && !state_.server_editor;
+    if (shows_servers) {
+        uint64_t before = servers_time_;
+        check_servers_file();
+        dirty |= servers_time_ != before;
     }
     if (dirty) {
         redraw();
@@ -134,11 +132,15 @@ void App::drain_events() {
 bool App::handle_event(AppEvent& event) {
     return std::visit(Overloaded{
         [&](events::Status& ev) {
-            state_.status_text = std::move(ev.text);
+            if (state_.hero_state == HeroState::Launching) {
+                state_.status_text = std::move(ev.text);
+                state_.progress = ev.progress;
+            }
             return false;
         },
         [&](events::Toast& ev) {
             state_.push_toast(std::move(ev.title), std::move(ev.subtitle));
+            state_.toast->error = ev.error;
             return false;
         },
         [&](events::MsDeviceCode& ev) {
@@ -207,13 +209,18 @@ void App::on_signed_in(const Account& account) {
     auth::spawn_avatar_fetch(account.uuid, events_);
     state_.ms_modal_open = false;
     state_.ms_loading = false;
-    state_.push_toast("Successfully logged in!", "Ready to launch Com Client");
+    state_.push_toast("Signed in", account.username);
 }
 
 bool App::on_game_state(const events::GameState& ev) {
     bool was_running = state_.hero_state == HeroState::Running;
     state_.hero_state = ev.state;
     state_.status_text = ev.message;
+    state_.report_file = ev.report_file;
+    state_.progress = 0.0f;
+    if (state_.menu == Menu::LaunchVersion) {
+        state_.menu = Menu::None;
+    }
     if (ev.state == HeroState::Running) {
         discord_.update("Playing Minecraft", "Com " + state_.settings.selected_version);
         uint8_t action = link_launch_action_.value_or(state_.settings.on_game_launch);
@@ -225,29 +232,32 @@ bool App::on_game_state(const events::GameState& ev) {
         return false;
     }
     show_version_presence();
-    bool failed = ev.state == HeroState::Crashed || ev.state == HeroState::Error;
-    if ((was_running && state_.settings.on_game_close == 1) || (failed && !IsWindowVisible(hwnd_))) {
-        show_window(hwnd_);
+    if (ev.state != HeroState::Idle) {
+        if (was_running) {
+            show_failure(ev);
+        } else if (!IsWindowVisible(hwnd_)) {
+            show_window(hwnd_);
+        }
+        if (state_.active_tab != Tab::Home) {
+            state_.push_error(was_running ? "Minecraft closed" : "Minecraft did not start", ev.message);
+        }
     }
-    if (was_running && ev.state == HeroState::Crashed) {
-        show_failure(ev);
+    if (was_running && state_.settings.on_game_close == 1) {
+        show_window(hwnd_);
     }
     return was_running && state_.settings.on_game_close == 2 && ev.state == HeroState::Idle;
 }
 
-void App::show_failure(const events::GameState& ev) const {
+void App::show_failure(const events::GameState& ev) {
     const Settings& s = state_.settings;
-    if (ev.crash_report.empty()) {
-        std::string log = files::join(s.active_game_dir(), "logs\\latest.log");
-        if (s.on_game_error == 1 && files::exists(log)) {
-            open_target(log);
+    if (ev.state == HeroState::Crashed) {
+        if (s.on_game_crash == 0) {
+            show_window(hwnd_);
+        } else if (s.on_game_crash == 1) {
+            open_target(ev.report_file);
         }
-        return;
-    }
-    if (s.on_game_crash == 0) {
-        prompt_crash_report(ev.crash_report);
-    } else if (s.on_game_crash == 1) {
-        open_target(ev.crash_report);
+    } else if (s.on_game_error == 1 && !ev.report_file.empty()) {
+        open_target(ev.report_file);
     }
 }
 
@@ -255,15 +265,15 @@ void App::open_link(const std::string& link) {
     show_window(hwnd_);
     auto parsed = integration::parse_link(link);
     if (!parsed) {
-        state_.push_toast("Unknown link", "Com Client could not open this link.");
+        state_.push_error("Unknown link", "Com Client can not open it.");
         redraw();
         return;
     }
     if (!state_.hero_busy()) {
         if (!parsed->version.empty()) {
-            state_.settings.selected_version = parsed->version;
+            set_version(parsed->version);
         } else if (state_.settings.deep_link_version == 1) {
-            state_.settings.selected_version = RECOMMENDED_VERSION;
+            set_version(RECOMMENDED_VERSION);
         }
     }
     start_launch(parsed->server.empty() ? std::nullopt : std::optional(parsed->server));
@@ -285,7 +295,8 @@ void App::tray_command(UINT cmd) {
         set_tab(Tab::Settings);
         break;
     case CMD_ABOUT:
-        set_tab(Tab::About);
+        set_tab(Tab::Settings);
+        set_settings_sub(SettingsSub::About);
         break;
     case CMD_SHOW:
         show_window(hwnd_);
@@ -297,20 +308,62 @@ void App::tray_command(UINT cmd) {
 }
 
 void App::set_tab(Tab tab) {
+    leave_field();
     state_.active_tab = tab;
-    state_.accounts_open = false;
-    state_.presets_open = false;
-    state_.focused_field = TextField::None;
+    state_.menu = Menu::None;
     state_.scroll_settings = 0.0f;
     state_.server_editor.reset();
     if (tab == Tab::Servers) {
         reload_servers(true);
+    } else if (tab == Tab::Home) {
+        check_servers_file();
     }
     show_window(hwnd_);
     redraw();
 }
 
+void App::check_servers_file() {
+    if (files::modified_time(servers_dat::path(state_.settings.active_game_dir())) != servers_time_) {
+        reload_servers();
+    }
+}
+
+void App::set_version(const std::string& version) {
+    if (state_.hero_busy()) {
+        return;
+    }
+    state_.settings.selected_version = version;
+    state_.settings.save();
+    if (state_.hero_failed()) {
+        state_.hero_state = HeroState::Idle;
+        state_.status_text.clear();
+        state_.report_file.clear();
+    }
+    show_version_presence();
+}
+
+void App::leave_field() {
+    Settings& s = state_.settings;
+    switch (state_.focused_field) {
+    case TextField::RamMb:
+        s.ram_mb = std::clamp(s.ram_mb, 512u, state_.max_ram_mb());
+        s.save();
+        break;
+    case TextField::ResW:
+    case TextField::ResH:
+        s.res_width = std::max(s.res_width, 320u);
+        s.res_height = std::max(s.res_height, 240u);
+        s.save();
+        break;
+    default:
+        break;
+    }
+    state_.focused_field = TextField::None;
+}
+
 void App::start_login() {
+    state_.menu = Menu::None;
+    state_.ms_expires_left = LOGIN_SECONDS;
     state_.ms_modal_open = true;
     state_.ms_loading = true;
     state_.ms_error.clear();
@@ -328,7 +381,6 @@ void App::close_modal() {
         cancel_login();
     }
     state_.ms_modal_open = false;
-    state_.accounts_open = false;
 }
 
 void App::apply_settings() {
@@ -339,11 +391,11 @@ void App::apply_settings() {
 
 void App::start_launch(std::optional<std::string> server_addr) {
     if (state_.hero_state == HeroState::Launching) {
-        state_.push_toast("Already launching", "Please wait while Minecraft prepares");
+        state_.push_toast("Already launching", "Minecraft is being prepared.");
         return;
     }
     if (state_.hero_state == HeroState::Running) {
-        state_.push_toast("Already running", "Close Minecraft before launching again");
+        state_.push_toast("Already running", "Close Minecraft before you launch it again.");
         return;
     }
     const Account* account = state_.accounts.active();
@@ -352,10 +404,13 @@ void App::start_launch(std::optional<std::string> server_addr) {
         return;
     }
     const std::string& version = state_.settings.selected_version;
+    state_.server_editor.reset();
     state_.active_tab = Tab::Home;
     state_.hero_state = HeroState::Launching;
     link_launch_action_.reset();
-    state_.status_text = "Preparing " + version + "...";
+    state_.status_text = "Preparing Minecraft " + version;
+    state_.progress = 0.0f;
+    state_.report_file.clear();
     minecraft::spawn_launch({version, state_.settings, *account, std::move(server_addr)}, events_);
 }
 
@@ -364,7 +419,7 @@ void App::reload_servers(bool ping_all) {
     servers_time_ = files::modified_time(servers_dat::path(dir));
     auto loaded = servers_dat::load(dir);
     if (!loaded) {
-        state_.push_toast("Servers unavailable", loaded.error);
+        state_.push_error("Servers unavailable", loaded.error);
         state_.servers.clear();
         return;
     }
@@ -408,7 +463,7 @@ void App::save_server_editor() {
     server.name = text::trim(editor.name);
     if (server.address.empty()) {
         state_.focused_field = TextField::ServerAddr;
-        state_.push_toast("Enter a server address", "Example: play.example.net");
+        state_.push_error("Address missing", "For example play.example.net");
         return;
     }
     if (server.name.empty()) {
@@ -416,13 +471,13 @@ void App::save_server_editor() {
     }
     bool known = std::any_of(state_.servers.begin(), state_.servers.end(), [&](const ServerEntry& s) { return text::iequals(s.address, server.address); });
     if (!editor.index && known) {
-        state_.push_toast("Already in the list", server.address);
+        state_.push_error("Already in the list", server.address);
         return;
     }
     std::string dir = state_.settings.active_game_dir();
     auto saved = editor.index ? servers_dat::edit(dir, *editor.index, state_.servers[*editor.index], server) : servers_dat::add_missing(dir, {server});
     if (!saved) {
-        state_.push_toast("Not saved", saved.error);
+        state_.push_error("Not saved", saved.error);
     }
     state_.server_editor.reset();
     state_.focused_field = TextField::None;
@@ -438,8 +493,8 @@ void App::show_version_presence() {
 }
 
 void App::update_ram(const MousePoint& at) {
-    D2D1_RECT_F sr = ram_slider_rect(at.w, state_.scroll_settings);
-    float frac = std::clamp((at.x - sr.left) / std::max(sr.right - sr.left, 1.0f), 0.0f, 1.0f);
+    D2D1_RECT_F track = Layout(state_, renderer_.fonts(), at.w, at.h).memory(MEMORY_ROW).track;
+    float frac = std::clamp((at.x - track.left - 9.0f) / (width_of(track) - 18.0f), 0.0f, 1.0f);
     float max_ram = static_cast<float>(state_.max_ram_mb());
     float raw = 512.0f + frac * (max_ram - 512.0f);
     state_.settings.ram_mb = static_cast<uint32_t>(std::clamp(std::round(raw / 256.0f) * 256.0f, 512.0f, max_ram));
@@ -448,6 +503,7 @@ void App::update_ram(const MousePoint& at) {
 
 void App::mouse_move(LPARAM lp) {
     MousePoint at = mouse_point(lp);
+    mouse_ = at;
     if (!tracking_mouse_) {
         TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, hwnd_, 0};
         TrackMouseEvent(&tme);
@@ -458,15 +514,21 @@ void App::mouse_move(LPARAM lp) {
         redraw();
         return;
     }
-    Hit hit = renderer_.hit_test(state_, at.x, at.y, at.w, at.h);
-    if (hit == state_.hover) {
+    Hit before = state_.hover;
+    update_hover();
+    if (state_.hover != before) {
+        redraw();
+    }
+}
+
+void App::update_hover() {
+    if (!tracking_mouse_) {
         return;
     }
-    state_.hover = hit;
-    if (hit != Hit::HeroMain) {
+    state_.hover = renderer_.hit_test(state_, mouse_.x, mouse_.y, mouse_.w, mouse_.h);
+    if (state_.hover != Hit::LaunchMain) {
         state_.hero_pressed = false;
     }
-    redraw();
 }
 
 void App::mouse_leave() {
@@ -481,7 +543,7 @@ void App::mouse_leave() {
 void App::mouse_down(LPARAM lp) {
     MousePoint at = mouse_point(lp);
     Hit hit = renderer_.hit_test(state_, at.x, at.y, at.w, at.h);
-    state_.hero_pressed = hit == Hit::HeroMain;
+    state_.hero_pressed = hit == Hit::LaunchMain;
     click(hit, at);
 }
 
@@ -497,13 +559,17 @@ void App::mouse_up() {
 }
 
 void App::mouse_wheel(float notches) {
-    if (state_.active_tab == Tab::Settings) {
-        state_.scroll_settings = std::clamp(state_.scroll_settings - notches * 36.0f, 0.0f, state_.max_scroll_settings());
-        redraw();
-    } else if (state_.active_tab == Tab::Servers) {
-        state_.scroll_servers = std::clamp(state_.scroll_servers - notches * 42.0f, 0.0f, state_.max_scroll_servers());
-        redraw();
+    if (state_.ms_modal_open || state_.ram_dragging) {
+        return;
     }
+    state_.menu = Menu::None;
+    if (state_.active_tab == Tab::Settings) {
+        state_.scroll_settings = std::clamp(state_.scroll_settings - notches * SETTING_ROW_H, 0.0f, state_.max_scroll_settings());
+    } else if (state_.active_tab == Tab::Servers) {
+        state_.scroll_servers = std::clamp(state_.scroll_servers - notches * SERVER_ROW_STEP, 0.0f, state_.max_scroll_servers());
+    }
+    update_hover();
+    redraw();
 }
 
 std::string* App::focused_text() {
@@ -554,9 +620,10 @@ bool App::key_down(WPARAM key) {
     }
     if (key == VK_ESCAPE) {
         close_modal();
-        state_.presets_open = false;
+        leave_field();
+        state_.menu = Menu::None;
         state_.server_editor.reset();
-        state_.focused_field = TextField::None;
+        update_hover();
         redraw();
         return true;
     }
@@ -580,7 +647,7 @@ bool App::key_down(WPARAM key) {
         if (server_field_focused()) {
             save_server_editor();
         } else {
-            state_.focused_field = TextField::None;
+            leave_field();
         }
         redraw();
         return true;

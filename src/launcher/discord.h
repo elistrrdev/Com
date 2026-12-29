@@ -1,5 +1,7 @@
 #pragma once
 
+#include "launcher/json.h"
+
 class DiscordRpc {
 public:
     explicit DiscordRpc(uint8_t mode);
@@ -15,6 +17,7 @@ private:
     void disconnect();
     bool send_frame(uint32_t opcode, const std::string& payload);
     void clear();
+    bool set_activity(json::Value activity);
 
     HANDLE pipe_ = INVALID_HANDLE_VALUE;
     uint64_t start_ts_ = 0;
