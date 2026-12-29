@@ -31,7 +31,7 @@ std::string shortcut_path(REFKNOWNFOLDERID id, const wchar_t* env_var, const cha
     while (dir.ends_with('\\')) {
         dir.pop_back();
     }
-    return dir + "\\Com.lnk";
+    return dir + "\\" + version::SHORTCUT_NAME;
 }
 
 std::string hresult_text(HRESULT hr) {
@@ -41,6 +41,10 @@ std::string hresult_text(HRESULT hr) {
     sprintf_s(code, "0x%08X", static_cast<unsigned>(hr));
     std::string msg(text::trim(narrow(std::wstring_view(buf, len))));
     return msg.empty() ? code : msg + " (" + code + ")";
+}
+
+std::string old_shortcut(const std::string& lnk) {
+    return files::join(files::parent(lnk).value_or(std::string()), version::OLD_SHORTCUT_NAME);
 }
 
 std::string create_shortcut(const std::string& lnk, const std::string& target, const std::string& dir) {
@@ -173,6 +177,15 @@ std::string desktop_shortcut() {
     return shortcut_path(FOLDERID_PublicDesktop, L"PUBLIC", "\\Desktop");
 }
 
+bool has_shortcut(const std::string& lnk) {
+    return files::exists(lnk) || files::exists(old_shortcut(lnk));
+}
+
+void remove_shortcut(const std::string& lnk) {
+    files::remove(lnk);
+    files::remove(old_shortcut(lnk));
+}
+
 bool close_com(HWND owner, bool update_mode, uint32_t update_pid) {
     if (update_mode && update_pid != 0) {
         if (HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, update_pid)) {
@@ -269,13 +282,15 @@ std::string run_install(const InstallJob& job, HWND owner, const ProgressFn& pro
 
     auto apply_shortcut = [&](bool wanted, const std::string& lnk, const char* label, int percent) {
         if (!wanted) {
-            files::remove(lnk);
+            remove_shortcut(lnk);
             return;
         }
         progress(label + lnk, percent);
         std::string err = create_shortcut(lnk, exe_path, job.dir);
         if (!err.empty()) {
             progress("Warning: " + err, percent + 2);
+        } else {
+            files::remove(old_shortcut(lnk));
         }
     };
     apply_shortcut(job.start_menu, start_menu_shortcut(), "Create Start Menu shortcut: ", 80);

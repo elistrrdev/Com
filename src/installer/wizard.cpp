@@ -475,8 +475,8 @@ void Wizard::on_create() {
     create_controls();
     apply_theme();
     if (job_.update_mode) {
-        job_.start_menu = files::exists(start_menu_shortcut());
-        job_.desktop = files::exists(desktop_shortcut());
+        job_.start_menu = has_shortcut(start_menu_shortcut());
+        job_.desktop = has_shortcut(desktop_shortcut());
         begin_install();
     } else {
         license_loading_ = true;

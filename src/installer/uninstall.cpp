@@ -35,8 +35,8 @@ int run_uninstaller(const std::string& dir) {
     for (int i = 0; i < 10 && !files::remove_empty_dir(dir) && files::exists(dir); ++i) {
         Sleep(150);
     }
-    files::remove(start_menu_shortcut());
-    files::remove(desktop_shortcut());
+    remove_shortcut(start_menu_shortcut());
+    remove_shortcut(desktop_shortcut());
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, wide(version::UNINSTALL_REG_KEY).c_str(), KEY_WOW64_64KEY, 0);
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, wide(version::APP_REG_KEY).c_str(), KEY_WOW64_64KEY, 0);
 
