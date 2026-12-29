@@ -19,6 +19,13 @@
   <a href="https://github.com/elistrrdev/Com/releases/latest/download/Com-Installer.exe"><b>Download for Windows</b></a> · <a href="https://github.com/elistrrdev/Com/releases">All versions</a> · <a href="https://github.com/elistrrdev/Com-Mod">Com-Mod</a> · <a href="https://github.com/elistrrdev/Com-Optimizer">Com-Optimizer</a> · <a href="https://discord.gg/8wnFXB8RpC">Discord</a>
 </p>
 
+<p align="center">
+  <picture>
+    <source srcset="assets/readme/showcase.avif" type="image/avif">
+    <img src="assets/readme/showcase.webp" width="960" alt="Com Client: the version is switched, a Microsoft account can be added, a server is added, the memory is changed and Minecraft 1.8.9 starts">
+  </picture>
+</p>
+
 ## What it does
 
 Com is a native Windows launcher for Minecraft Java Edition 1.7.10 and 1.8.9. It keeps all of its files sorted inside `%APPDATA%\Com-Client`, completely separate from `.minecraft`, and handles downloading Java 8, game versions, assets and libraries for you.
@@ -29,6 +36,15 @@ Com is a native Windows launcher for Minecraft Java Edition 1.7.10 and 1.8.9. It
 - **Settings** - control RAM allocation, preallocation, resolution, fullscreen, JVM arguments, custom launch commands, launcher behavior and directories, plus quick reset tools.
 - **Discord status** - shows your Com activity in Discord while the launcher or game is running. It can also show only that Com Client is open, or nothing.
 - **About** - launcher version, Java version, your CPU/RAM/GPU specs and shortcuts to logs and resources, in the settings.
+
+In the game, <kbd>Right Shift</kbd> opens the HUD editor, and pressing it again opens the mods menu.
+
+<p align="center">
+  <picture>
+    <source srcset="assets/readme/game.avif" type="image/avif">
+    <img src="assets/readme/game.webp" width="960" alt="In the game: Key Strokes is turned on in the mods menu, moved and resized in the HUD editor, then the whole list of mods">
+  </picture>
+</p>
 
 Com runs without admin rights, has no telemetry and only talks to Microsoft, Mojang, GitHub (for updates and the latest license), Azul or Adoptium (for Java 8), the servers in your list and Discord on your PC. The exact list is in section 8 of the [license](LICENSE).
 
