@@ -61,6 +61,8 @@ private:
     void leave_field();
     void update_hover();
     void check_servers_file();
+    bool check_accounts_file();
+    void save_accounts();
     void start_login();
     void cancel_login();
     void close_modal();
@@ -92,5 +94,6 @@ private:
     std::optional<uint8_t> link_launch_action_;
     MousePoint mouse_;
     uint64_t servers_time_ = 0;
+    uint64_t accounts_time_ = 0;
     bool tracking_mouse_ = false;
 };

@@ -34,21 +34,25 @@ std::string accounts_path() {
 
 }
 
-AccountsStore AccountsStore::load() {
+uint64_t AccountsStore::modified_time() {
+    return files::modified_time(accounts_path());
+}
+
+std::optional<AccountsStore> AccountsStore::read() {
     auto enc = files::read_text(accounts_path());
     auto dec = enc ? dpapi(unprotect, *enc) : std::nullopt;
     if (!dec) {
-        return {};
+        return std::nullopt;
     }
     auto v = json::parse(*dec);
     if (!v || !(*v)["accounts"].is_array()) {
-        return {};
+        return std::nullopt;
     }
     AccountsStore store;
     for (const json::Value& item : (*v)["accounts"].items()) {
         for (const char* key : {"username", "uuid", "access_token", "refresh_token"}) {
             if (!item[key].is_string()) {
-                return {};
+                return std::nullopt;
             }
         }
         store.accounts.push_back({item["username"].str(), item["uuid"].str(), item["access_token"].str(), item["refresh_token"].str()});

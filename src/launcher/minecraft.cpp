@@ -424,8 +424,8 @@ private:
             }
         }
         if (id_ == "1.7.10") {
-            std::string jna = files::join(paths::libraries_dir(), "net\\java\\dev\\jna\\jna\\3.4.0\\jna-3.4.0.jar");
-            if (files::exists(jna) && !on_classpath(jna)) {
+            std::string jna = files::join(paths::libraries_dir(), version::JNA_REL_PATH);
+            if (ensure_file(jna, version::JNA_URL, version::JNA_SHA1).empty() && !on_classpath(jna)) {
                 classpath_.push_back(jna);
             }
         }

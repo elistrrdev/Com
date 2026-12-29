@@ -191,7 +191,7 @@ void run(HINSTANCE instance, const integration::StartArgs& args) {
     UiState state;
     state.own_corners = own_corners;
     state.settings = Settings::load();
-    state.accounts = AccountsStore::load();
+    state.accounts = AccountsStore::read().value_or(AccountsStore());
     state.sysinfo = SysInfo::gather(state.settings.active_java_dir());
     Renderer renderer;
     if (FAILED(renderer.init())) {

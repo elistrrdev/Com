@@ -48,6 +48,7 @@ App::App(HWND hwnd, uint32_t dpi, UiState state, Renderer renderer)
         remove_old_servers();
     }
     reload_servers();
+    accounts_time_ = AccountsStore::modified_time();
     for (const Account& acc : state_.accounts.accounts) {
         auth::spawn_avatar_fetch(acc.uuid, events_);
     }
@@ -109,6 +110,7 @@ void App::tick() {
         check_servers_file();
         dirty |= servers_time_ != before;
     }
+    dirty |= check_accounts_file();
     if (dirty) {
         redraw();
     }
@@ -161,9 +163,10 @@ bool App::handle_event(AppEvent& event) {
             return false;
         },
         [&](events::MsTokenRefreshed& ev) {
+            check_accounts_file();
             if (Account* existing = state_.accounts.find(ev.account.uuid)) {
                 *existing = std::move(ev.account);
-                state_.accounts.save();
+                save_accounts();
             }
             return false;
         },
@@ -196,7 +199,33 @@ bool App::handle_event(AppEvent& event) {
     }, event);
 }
 
+bool App::check_accounts_file() {
+    uint64_t time = AccountsStore::modified_time();
+    if (time == 0 || time == accounts_time_) {
+        return false;
+    }
+    auto store = AccountsStore::read();
+    if (!store) {
+        return false;
+    }
+    accounts_time_ = time;
+    state_.accounts = std::move(*store);
+    state_.remove_account_confirm.reset();
+    for (const Account& acc : state_.accounts.accounts) {
+        if (!state_.avatars.contains(acc.uuid)) {
+            auth::spawn_avatar_fetch(acc.uuid, events_);
+        }
+    }
+    return true;
+}
+
+void App::save_accounts() {
+    state_.accounts.save();
+    accounts_time_ = AccountsStore::modified_time();
+}
+
 void App::on_signed_in(const Account& account) {
+    check_accounts_file();
     auto& list = state_.accounts.accounts;
     if (Account* existing = state_.accounts.find(account.uuid)) {
         *existing = account;
@@ -205,7 +234,7 @@ void App::on_signed_in(const Account& account) {
         list.push_back(account);
         state_.accounts.selected = list.size() - 1;
     }
-    state_.accounts.save();
+    save_accounts();
     auth::spawn_avatar_fetch(account.uuid, events_);
     state_.ms_modal_open = false;
     state_.ms_loading = false;
@@ -398,6 +427,7 @@ void App::start_launch(std::optional<std::string> server_addr) {
         state_.push_toast("Already running", "Close Minecraft before you launch it again.");
         return;
     }
+    check_accounts_file();
     const Account* account = state_.accounts.active();
     if (!account) {
         start_login();

@@ -108,11 +108,16 @@ void App::click(Hit hit, const MousePoint& at) {
 
 void App::click_accounts(Hit hit) {
     AccountsStore& store = state_.accounts;
+    bool uses_list = hit.kind == Hit::AccountsSelect || hit.kind == Hit::AccountsRemove;
+    if (uses_list && check_accounts_file()) {
+        state_.menu = Menu::Accounts;
+        return;
+    }
     switch (hit.kind) {
     case Hit::AccountsSelect:
         if (hit.index < store.accounts.size()) {
             store.selected = hit.index;
-            store.save();
+            save_accounts();
         }
         break;
     case Hit::AccountsRemove:
@@ -134,7 +139,7 @@ void App::click_accounts(Hit hit) {
             store.selected = selected == hit.index ? 0 : selected > hit.index ? selected - 1 : selected;
             state_.menu = Menu::Accounts;
         }
-        store.save();
+        save_accounts();
         break;
     case Hit::AccountsAddMs:
         start_login();
