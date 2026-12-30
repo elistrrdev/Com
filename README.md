@@ -58,7 +58,7 @@ Requires Windows 10 or 11 (64-bit) and an internet connection during setup.
 
 ## Good to know
 
-- Windows may show "Windows protected your PC" because the installer is not code signed yet. Click **More info** and then **Run anyway**.
+- Windows may show "Windows protected your PC" because the installer is not code signed. Click **More info** and then **Run anyway**.
 - Com keeps its own game directory in `%APPDATA%\Com-Client\game` and does not share worlds, packs or configs with `.minecraft`.
 - Com downloads and manages Java 8 in `%APPDATA%\Com-Client\jre\java8` so 1.7.10 and 1.8.9 run cleanly even if another Java version is installed on your PC.
 - The mods and the performance settings in the game come from [Com-Mod](https://github.com/elistrrdev/Com-Mod) and [Com-Optimizer](https://github.com/elistrrdev/Com-Optimizer). Com downloads and updates both on its own. Forge and a `mods` folder are not supported.
