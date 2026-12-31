@@ -8,7 +8,7 @@ struct Settings {
     uint32_t res_width = 854;
     uint32_t res_height = 480;
     bool fullscreen = false;
-    bool intel_perf_flag = true;
+    bool g1_gc = true;
     std::string jvm_args;
     uint8_t on_game_error = 0;
     uint8_t on_game_crash = 0;

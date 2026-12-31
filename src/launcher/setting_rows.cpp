@@ -48,7 +48,7 @@ std::vector<SettingRow> game_rows(const Settings& s) {
     };
     if (s.show_advanced) {
         rows.push_back(input("Java arguments", TextField::JvmArgs, s.jvm_args, "default"));
-        rows.push_back(toggle("Intel performance flag", "", Hit::SetIntelFlag, s.intel_perf_flag));
+        rows.push_back(toggle("G1 garbage collector", "", Hit::SetG1Gc, s.g1_gc));
         rows.push_back(choice("When the game has an error", "", Hit::SetGameErr, s.on_game_error, {"Ignore", "Show log"}));
         rows.push_back(choice("When the game crashes", "", Hit::SetGameCrash, s.on_game_crash, {"Show in launcher", "Open report", "Ignore"}));
         rows.push_back(input("Command before launch", TextField::PreLaunch, s.pre_launch_cmd));

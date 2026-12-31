@@ -3,7 +3,7 @@
 namespace version {
 
 inline constexpr char APP_NAME[] = "Com";
-inline constexpr char APP_VERSION[] = "2026-12-29";
+inline constexpr char APP_VERSION[] = "2026-12-31";
 inline constexpr char PUBLISHER[] = "elistrrdev";
 inline constexpr char REPO_URL[] = "https://github.com/elistrrdev/Com";
 inline constexpr char RELEASES_API_URL[] = "https://api.github.com/repos/elistrrdev/Com/releases";

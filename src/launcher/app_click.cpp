@@ -289,8 +289,8 @@ void App::click_settings(Hit hit, const MousePoint& at) {
             s.save();
         }
         break;
-    case Hit::SetIntelFlag:
-        set(s.intel_perf_flag, !s.intel_perf_flag);
+    case Hit::SetG1Gc:
+        set(s.g1_gc, !s.g1_gc);
         break;
     case Hit::SetGameErr:
         set(s.on_game_error, choice);

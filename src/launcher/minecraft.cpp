@@ -164,6 +164,7 @@ constexpr Stage STAGE_MOD = {0.92f, 0.95f};
 constexpr Stage STAGE_OPTIMIZER = {0.95f, 0.98f};
 constexpr Stage STAGE_START = {0.98f, 1.0f};
 constexpr float PROGRESS_STEP = 0.002f;
+constexpr size_t ASSET_DOWNLOADS = 8;
 
 class LaunchJob {
 public:
@@ -379,18 +380,45 @@ private:
         }
         std::string objects_dir = files::join(settings_.active_assets_dir(), "objects");
         const auto& objects = (*parsed)["objects"].fields();
-        for (size_t i = 0; i < objects.size(); ++i) {
-            std::string hash = objects[i].second["hash"].str();
-            if (hash.size() < 2) {
-                continue;
+        std::set<std::string> missing;
+        for (const auto& object : objects) {
+            std::string hash = object.second["hash"].str();
+            if (!offline_ && hash.size() >= 2 && !files::exists(asset_path(objects_dir, hash))) {
+                missing.insert(std::move(hash));
             }
-            std::string prefix = hash.substr(0, 2);
-            std::string path = files::join(files::join(objects_dir, prefix), hash);
-            if (offline_ || files::exists(path)) {
-                continue;
+        }
+        download_objects(objects_dir, {missing.begin(), missing.end()}, objects.size());
+    }
+
+    static std::string asset_path(const std::string& objects_dir, const std::string& hash) {
+        return files::join(files::join(objects_dir, hash.substr(0, 2)), hash);
+    }
+
+    void download_objects(const std::string& objects_dir, const std::vector<std::string>& hashes, size_t total) {
+        std::mutex mutex;
+        std::condition_variable changed;
+        std::atomic<size_t> next = 0;
+        size_t finished = 0;
+        auto work = [&] {
+            for (size_t i = next++; i < hashes.size(); i = next++) {
+                const std::string& hash = hashes[i];
+                ensure_file(asset_path(objects_dir, hash), "https://resources.download.minecraft.net/" + hash.substr(0, 2) + "/" + hash, hash);
+                std::lock_guard lock(mutex);
+                ++finished;
+                changed.notify_one();
             }
-            status(STAGE_ASSETS, "Downloading assets " + std::to_string(i + 1) + " of " + std::to_string(objects.size()), http::part(i, objects.size()));
-            ensure_file(path, "https://resources.download.minecraft.net/" + prefix + "/" + hash, hash);
+        };
+        std::vector<std::jthread> workers;
+        for (size_t i = 0; i < std::min(ASSET_DOWNLOADS, hashes.size()); ++i) {
+            workers.emplace_back(work);
+        }
+        size_t present = total - std::min(total, hashes.size());
+        for (size_t shown = 0; shown < hashes.size();) {
+            size_t done = present + shown;
+            status(STAGE_ASSETS, "Downloading assets " + std::to_string(done + 1) + " of " + std::to_string(total), http::part(done, total));
+            std::unique_lock lock(mutex);
+            changed.wait(lock, [&] { return finished > shown; });
+            shown = finished;
         }
     }
 
@@ -454,7 +482,7 @@ private:
         if (settings_.preallocate) {
             args.push_back("-Xms" + ram);
         }
-        if (settings_.intel_perf_flag) {
+        if (settings_.g1_gc) {
             args.push_back("-XX:+UseG1GC");
         }
         for (std::string& tok : text::split_whitespace(settings_.jvm_args)) {

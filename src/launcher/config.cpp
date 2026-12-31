@@ -35,7 +35,7 @@ void visit_settings(S& s, Visit visit) {
     visit("res_width", s.res_width);
     visit("res_height", s.res_height);
     visit("fullscreen", s.fullscreen);
-    visit("intel_perf_flag", s.intel_perf_flag);
+    visit("intel_perf_flag", s.g1_gc);
     visit("jvm_args", s.jvm_args);
     visit("on_game_error", s.on_game_error);
     visit("on_game_crash", s.on_game_crash);
@@ -112,7 +112,7 @@ void Settings::reset_game() {
     res_width = def.res_width;
     res_height = def.res_height;
     fullscreen = def.fullscreen;
-    intel_perf_flag = def.intel_perf_flag;
+    g1_gc = def.g1_gc;
     jvm_args = def.jvm_args;
     on_game_error = def.on_game_error;
     on_game_crash = def.on_game_crash;

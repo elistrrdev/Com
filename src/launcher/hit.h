@@ -40,7 +40,7 @@ struct Hit {
         SetFullscreen,
         SetPresetsBtn,
         SetPresetItem,
-        SetIntelFlag,
+        SetG1Gc,
         SetGameErr,
         SetGameCrash,
         SetOnLaunch,

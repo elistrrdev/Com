@@ -8,8 +8,8 @@
 1 24 "installer/installer.manifest"
 
 1 VERSIONINFO
-FILEVERSION 2026,12,29,0
-PRODUCTVERSION 2026,12,29,0
+FILEVERSION 2026,12,31,0
+PRODUCTVERSION 2026,12,31,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -22,12 +22,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "elistrrdev"
             VALUE "FileDescription", "Com Setup"
-            VALUE "FileVersion", "2026-12-29"
+            VALUE "FileVersion", "2026-12-31"
             VALUE "InternalName", "Com-Installer"
             VALUE "LegalCopyright", "Copyright (c) 2026 elistrrdev. All rights reserved."
             VALUE "OriginalFilename", "Com-Installer.exe"
             VALUE "ProductName", "Com"
-            VALUE "ProductVersion", "2026-12-29"
+            VALUE "ProductVersion", "2026-12-31"
         END
     END
     BLOCK "VarFileInfo"
