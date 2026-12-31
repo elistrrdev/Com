@@ -7,6 +7,28 @@
 #include "shared/system.h"
 #include "shared/version.h"
 
+namespace {
+
+bool start_setup(const std::string& setup_path) {
+    std::wstring file = wide(setup_path);
+    std::wstring args = L"/update " + std::to_wstring(GetCurrentProcessId());
+    HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    SHELLEXECUTEINFOW info{};
+    info.cbSize = sizeof(info);
+    info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    info.lpVerb = L"runas";
+    info.lpFile = file.c_str();
+    info.lpParameters = args.c_str();
+    info.nShow = SW_SHOWNORMAL;
+    bool started = ShellExecuteExW(&info) != FALSE;
+    if (SUCCEEDED(com)) {
+        CoUninitialize();
+    }
+    return started;
+}
+
+}
+
 namespace updater {
 
 bool is_installed_copy() {
@@ -39,9 +61,11 @@ void spawn_check(EventChannel tx) {
         if (files::write(setup_path, *bytes)) {
             return;
         }
-        std::string args = "/update " + std::to_string(GetCurrentProcessId());
-        tx.send(events::UpdateStarting{});
-        ShellExecuteW(nullptr, L"runas", wide(setup_path).c_str(), wide(args).c_str(), nullptr, SW_SHOW);
+        if (start_setup(setup_path)) {
+            tx.send(events::UpdateStarting{});
+        } else {
+            tx.send(events::Toast{"Update not installed", "Com asks again the next time it starts."});
+        }
     }).detach();
 }
 

@@ -12,8 +12,8 @@
 1 24 "launcher/launcher.manifest"
 
 1 VERSIONINFO
-FILEVERSION 2026,12,31,0
-PRODUCTVERSION 2026,12,31,0
+FILEVERSION 2026,12,31,3
+PRODUCTVERSION 2026,12,31,3
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -26,12 +26,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "elistrrdev"
             VALUE "FileDescription", "Com"
-            VALUE "FileVersion", "2026-12-31"
+            VALUE "FileVersion", "2026-12-31-03"
             VALUE "InternalName", "Com"
             VALUE "LegalCopyright", "Copyright (c) 2026 elistrrdev. All rights reserved."
             VALUE "OriginalFilename", "Com.exe"
             VALUE "ProductName", "Com"
-            VALUE "ProductVersion", "2026-12-31"
+            VALUE "ProductVersion", "2026-12-31-03"
         END
     END
     BLOCK "VarFileInfo"
