@@ -20,6 +20,10 @@
 </p>
 
 <p align="center">
+  <b>NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</b>
+</p>
+
+<p align="center">
   <picture>
     <source srcset="assets/readme/showcase.avif" type="image/avif">
     <img src="assets/readme/showcase.webp" width="960" alt="Com Client: the version is switched, a Microsoft account can be added, a server is added, the memory is changed and Minecraft 1.8.9 starts">

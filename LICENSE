@@ -2,7 +2,7 @@ Com END USER LICENSE AGREEMENT AND TERMS OF USE
 
 Copyright (c) 2026 elistrrdev. All rights reserved.
 
-Last updated: December 29, 2026
+Last updated: December 31, 2026
 
 PLEASE READ THIS AGREEMENT CAREFULLY BEFORE INSTALLING OR USING Com. BY CLICKING "I ACCEPT", BY INSTALLING, COPYING, STARTING OR OTHERWISE USING Com, YOU AGREE TO BE BOUND BY THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT INSTALL OR USE Com, CANCEL THE SETUP AND DELETE ALL COPIES OF Com IN YOUR POSSESSION.
 
@@ -89,7 +89,7 @@ Where a law that cannot be excluded allows you to do any of the above (for examp
 
 7. MINECRAFT AND OTHER THIRD-PARTY SERVICES
 
-7.1 Com is an independent project. Com and the Developer are not affiliated with, endorsed by, sponsored by or connected to Mojang Studios or Microsoft Corporation in any way. "Minecraft" and related logos are trademarks of Mojang Studios and Microsoft Corporation. They are used only to describe what Com works with.
+7.1 Com is an independent project. Com and the Developer are not affiliated with, endorsed by, sponsored by or connected to Mojang Studios or Microsoft Corporation in any way. "Minecraft" and related logos are trademarks of Mojang Studios and Microsoft Corporation. They are used only to describe what Com works with. NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 
 7.2 Com does not contain Minecraft game files or a Java runtime inside the installer. When you start Minecraft from Com, Com downloads the official Minecraft client files, libraries and assets from Mojang/Microsoft servers, verifies them with the published checksums, downloads a compatible Java 8 runtime into %APPDATA%\Com-Client\jre and launches the game. Those files stay the property of their owners and are subject to their own license terms.
 
@@ -135,7 +135,7 @@ Where a law that cannot be excluded allows you to do any of the above (for examp
 
 9.4 Com may stop working with older versions of Windows or with changes made by Mojang Studios or Microsoft. The Developer does not promise that any version of Com will keep working for any period of time.
 
-9.5 Automatic updates. When Com starts, an installed copy checks the official Com releases on GitHub (https://github.com/elistrrdev/Com/releases) for a newer version. If there is one, Com downloads the Com Setup program of that version, compares it with the SHA-256 checksum that GitHub publishes for the release file, closes itself and runs the Setup program, which installs the update into C:\Program Files\Com-Client (including the latest LICENSE.txt fetched from GitHub) and starts Com again. If the checksum is missing or does not match, the update is not installed. Only an installed copy of Com updates itself.
+9.5 Automatic updates. When Com starts, an installed copy checks the official Com releases on GitHub (https://github.com/elistrrdev/Com/releases) for a newer version. If there is one, Com downloads the Com Setup program of that version, compares it with the SHA-256 checksum that GitHub publishes for the release file, closes itself and runs the Setup program, which installs the update into C:\Program Files\Com-Client (including the latest LICENSE.txt fetched from GitHub) and starts Com again. If the checksum is missing or does not match, the update is not installed. Only an installed copy of Com updates itself. An update installed this way does not show this Agreement again. By keeping Com installed and using it after an update, you accept the version of this Agreement that comes with that update. If you do not accept it, uninstall Com.
 
 
 10. EARLY VERSIONS
