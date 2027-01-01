@@ -83,15 +83,13 @@ Settings Settings::load() {
         return {};
     }
     Settings s;
-    bool ok = true;
     visit_settings(s, [&](const char* key, auto& field) {
-        if (const json::Value* found = v->find(key)) {
-            ok = read_value(*found, field) && ok;
+        auto value = field;
+        const json::Value* found = v->find(key);
+        if (found && read_value(*found, value)) {
+            field = std::move(value);
         }
     });
-    if (!ok) {
-        return {};
-    }
     if (s.selected_version != "1.7.10" && s.selected_version != "1.8.9") {
         s.selected_version = "1.8.9";
     }

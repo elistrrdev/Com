@@ -43,6 +43,46 @@ std::string hresult_text(HRESULT hr) {
     return msg.empty() ? code : msg + " (" + code + ")";
 }
 
+bool launch_as_user(const std::wstring& exe, const std::wstring& dir) {
+    ComPtr<IShellWindows> windows;
+    if (FAILED(CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&windows)))) {
+        return false;
+    }
+    VARIANT location{};
+    location.vt = VT_I4;
+    location.lVal = CSIDL_DESKTOP;
+    VARIANT empty{};
+    long hwnd = 0;
+    ComPtr<IDispatch> desktop;
+    if (windows->FindWindowSW(&location, &empty, SWC_DESKTOP, &hwnd, SWFO_NEEDDISPATCH, &desktop) != S_OK) {
+        return false;
+    }
+    ComPtr<IServiceProvider> services;
+    ComPtr<IShellBrowser> browser;
+    ComPtr<IShellView> view;
+    ComPtr<IDispatch> background;
+    ComPtr<IShellFolderViewDual> folder_view;
+    ComPtr<IDispatch> application;
+    ComPtr<IShellDispatch2> shell;
+    if (FAILED(desktop.As(&services)) || FAILED(services->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&browser)))
+        || FAILED(browser->QueryActiveShellView(&view)) || FAILED(view->GetItemObject(SVGIO_BACKGROUND, IID_PPV_ARGS(&background)))
+        || FAILED(background.As(&folder_view)) || FAILED(folder_view->get_Application(&application)) || FAILED(application.As(&shell))) {
+        return false;
+    }
+    AllowSetForegroundWindow(ASFW_ANY);
+    BSTR file = SysAllocString(exe.c_str());
+    VARIANT folder{};
+    folder.vt = VT_BSTR;
+    folder.bstrVal = SysAllocString(dir.c_str());
+    VARIANT show{};
+    show.vt = VT_I4;
+    show.lVal = SW_SHOWNORMAL;
+    HRESULT hr = shell->ShellExecute(file, empty, folder, empty, show);
+    VariantClear(&folder);
+    SysFreeString(file);
+    return SUCCEEDED(hr);
+}
+
 std::string old_shortcut(const std::string& lnk) {
     return files::join(files::parent(lnk).value_or(std::string()), version::OLD_SHORTCUT_NAME);
 }
@@ -216,7 +256,11 @@ bool close_com(HWND owner, bool update_mode, uint32_t update_pid) {
 }
 
 void launch_com(const std::string& dir) {
-    ShellExecuteW(nullptr, L"open", wide(dir + "\\" + version::EXE_NAME).c_str(), nullptr, wide(dir).c_str(), SW_SHOWNORMAL);
+    std::wstring exe = wide(dir + "\\" + version::EXE_NAME);
+    std::wstring folder = wide(dir);
+    if (!launch_as_user(exe, folder)) {
+        ShellExecuteW(nullptr, L"open", exe.c_str(), nullptr, folder.c_str(), SW_SHOWNORMAL);
+    }
 }
 
 bool start_process(const std::string& exe, const std::string& command_line, DWORD flags) {
